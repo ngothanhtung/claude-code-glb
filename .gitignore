@@ -40,5 +40,6 @@ yarn-error.log*
 *.tsbuildinfo
 next-env.d.ts
 
-# partial downloads (.glb files themselves are stored with Git LFS, see .gitattributes)
+# downloaded 3D models (large binaries, kept local)
+/public/assets/*.glb
 /public/assets/*.part
