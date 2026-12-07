@@ -1,0 +1,265 @@
+{
+  "version": 1,
+  "items": [
+    {
+      "name": "tripo_pbr_model_0e5ea326-71e6-4b46-9113-f2350a170ee5_meshopt.glb",
+      "size": 30245248,
+      "added": "2026-12-07T20:49:08.234Z",
+      "generator": "gltfpack 1.2"
+    },
+    {
+      "name": "tripo_pbr_model_2e32b149-f747-4dc3-a8f3-0fe4513832fd_meshopt.glb",
+      "size": 29012676,
+      "added": "2026-12-07T20:47:39.174Z",
+      "generator": "gltfpack 1.2"
+    },
+    {
+      "name": "tripo_pbr_model_edaa4377-43af-41ab-9a7b-301cbc27c13c_meshopt.glb",
+      "size": 27365304,
+      "added": "2026-12-07T20:46:49.879Z",
+      "generator": "gltfpack 1.2"
+    },
+    {
+      "name": "tripo_model_bcc5632f_meshopt.glb",
+      "size": 19193680,
+      "added": "2026-12-07T20:42:01.342Z",
+      "generator": "gltfpack 1.2"
+    },
+    {
+      "name": "tripo_model_c5bcaaa0_meshopt.glb",
+      "size": 34843184,
+      "added": "2026-12-07T20:40:05.071Z",
+      "generator": "gltfpack 1.2"
+    },
+    {
+      "name": "tripo_model_f88b3a30_meshopt.glb",
+      "size": 33911556,
+      "added": "2026-12-07T20:38:11.091Z",
+      "generator": "gltfpack 1.2"
+    },
+    {
+      "name": "tripo_model_db413528_meshopt.glb",
+      "size": 19495300,
+      "added": "2026-12-07T20:35:50.678Z",
+      "generator": "gltfpack 1.2"
+    },
+    {
+      "name": "tripo_model_a7c7e2e0_meshopt.glb",
+      "size": 19670544,
+      "added": "2026-12-07T20:31:56.285Z",
+      "generator": "gltfpack 1.2"
+    },
+    {
+      "name": "tripo_model_868f29c7_meshopt.glb",
+      "size": 19955124,
+      "added": "2026-12-07T20:31:21.610Z",
+      "generator": "gltfpack 1.2"
+    },
+    {
+      "name": "tripo_model_c42aa2ca_meshopt.glb",
+      "size": 19851596,
+      "added": "2026-12-07T20:30:08.916Z",
+      "generator": "gltfpack 1.2"
+    },
+    {
+      "name": "tripo_model_eff5c3c2_meshopt.glb",
+      "size": 20564496,
+      "added": "2026-12-07T20:28:56.396Z",
+      "generator": "gltfpack 1.2"
+    },
+    {
+      "name": "tripo_model_14552c90_meshopt.glb",
+      "size": 19912564,
+      "added": "2026-12-07T20:24:27.085Z",
+      "generator": "gltfpack 1.2"
+    },
+    {
+      "name": "tripo_model_aa8f95e9_meshopt.glb",
+      "size": 20590920,
+      "added": "2026-12-07T20:22:54.634Z",
+      "generator": "gltfpack 1.2"
+    },
+    {
+      "name": "tripo_model_e450eda5_meshopt.glb",
+      "size": 20123956,
+      "added": "2026-12-07T20:20:20.054Z",
+      "generator": "gltfpack 1.2"
+    },
+    {
+      "name": "tripo_model_458b254e_meshopt.glb",
+      "size": 20243348,
+      "added": "2026-12-07T20:15:49.371Z",
+      "generator": "gltfpack 1.2"
+    },
+    {
+      "name": "tripo_model_5b1a4233_meshopt.glb",
+      "size": 19652876,
+      "added": "2026-12-07T20:12:53.044Z",
+      "generator": "gltfpack 1.2"
+    },
+    {
+      "name": "tripo_model_59ab15ce_meshopt.glb",
+      "size": 19310252,
+      "added": "2026-12-07T20:23:59.429Z",
+      "generator": "gltfpack 1.2"
+    },
+    {
+      "name": "tripo_model_9979dd83_meshopt.glb",
+      "size": 20341996,
+      "added": "2026-12-07T20:11:45.661Z",
+      "generator": "gltfpack 1.2"
+    },
+    {
+      "name": "tripo_model_1bd25e8d_meshopt.glb",
+      "size": 19274388,
+      "added": "2026-12-07T20:10:03.402Z",
+      "generator": "gltfpack 1.2"
+    },
+    {
+      "name": "tripo_model_4db647d8_meshopt.glb",
+      "size": 19821436,
+      "added": "2026-12-07T20:08:46.562Z",
+      "generator": "gltfpack 1.2"
+    },
+    {
+      "name": "tripo_model_1aa1d1d8_meshopt.glb",
+      "size": 21040172,
+      "added": "2026-12-07T20:04:57.732Z",
+      "generator": "gltfpack 1.2"
+    },
+    {
+      "name": "tripo_model_3f2d7cf6_meshopt.glb",
+      "size": 36747088,
+      "added": "2026-12-07T20:01:14.096Z",
+      "generator": "gltfpack 1.2"
+    },
+    {
+      "name": "tripo_model_16a3c515_meshopt.glb",
+      "size": 33263968,
+      "added": "2026-12-07T19:45:41.822Z"
+    },
+    {
+      "name": "tripo_model_74a22a4e_meshopt.glb",
+      "size": 21220008,
+      "added": "2026-12-07T19:25:19.774Z"
+    },
+    {
+      "name": "tripo_model_749977fc_meshopt.glb",
+      "size": 34345232,
+      "added": "2026-12-07T19:41:15.786Z"
+    },
+    {
+      "name": "tripo_model_5cf2e2cd_meshopt.glb",
+      "size": 19938348,
+      "added": "2026-12-07T19:27:38.685Z"
+    },
+    {
+      "name": "tripo_model_84483dd2_meshopt.glb",
+      "size": 20626160,
+      "added": "2026-12-07T19:29:18.343Z"
+    },
+    {
+      "name": "tripo_model_1eb62a5b_meshopt.glb",
+      "size": 20119340,
+      "added": "2026-12-07T20:18:24.023Z",
+      "generator": "gltfpack 1.2"
+    },
+    {
+      "name": "tripo_model_bfa0c769_meshopt.glb",
+      "size": 20920296,
+      "added": "2026-12-07T20:16:47.837Z",
+      "generator": "gltfpack 1.2"
+    },
+    {
+      "name": "tripo_model_bf12596c_meshopt.glb",
+      "size": 19844924,
+      "added": "2026-12-07T19:23:45.504Z"
+    },
+    {
+      "name": "tripo_model_e94d14c9_meshopt.glb",
+      "size": 34272604,
+      "added": "2026-12-07T19:49:27.833Z"
+    },
+    {
+      "name": "tripo_model_3a2e3821_meshopt.glb",
+      "size": 19780392,
+      "added": "2026-12-07T19:26:09.563Z"
+    },
+    {
+      "name": "tripo_model_08df35f0_meshopt.glb",
+      "size": 19285004,
+      "added": "2026-12-07T19:19:58.420Z"
+    },
+    {
+      "name": "tripo_model_2ced8875_meshopt.glb",
+      "size": 19332308,
+      "added": "2026-12-07T19:31:31.179Z"
+    },
+    {
+      "name": "tripo_model_99842c52_meshopt.glb",
+      "size": 19899776,
+      "added": "2026-12-07T19:15:44.772Z"
+    },
+    {
+      "name": "tripo_model_7e4ddf68_meshopt.glb",
+      "size": 34024460,
+      "added": "2026-12-07T19:53:43.937Z"
+    },
+    {
+      "name": "tripo_model_d3f73783_meshopt.glb",
+      "size": 19899544,
+      "added": "2026-12-07T19:03:59.866Z"
+    },
+    {
+      "name": "tripo_model_4624322a_meshopt.glb",
+      "size": 20726984,
+      "added": "2026-12-07T20:21:37.074Z",
+      "generator": "gltfpack 1.2"
+    },
+    {
+      "name": "tripo_model_ca31a669_meshopt.glb",
+      "size": 20475608,
+      "added": "2026-12-07T19:01:49.934Z"
+    },
+    {
+      "name": "tripo_model_1c3afab5_meshopt.glb",
+      "size": 20546444,
+      "added": "2026-12-07T18:14:55.316Z"
+    },
+    {
+      "name": "tripo_model_c0c07b82_meshopt.glb",
+      "size": 19476068,
+      "added": "2026-12-07T18:47:15.314Z"
+    },
+    {
+      "name": "tripo_model_f5487f80_meshopt.glb",
+      "size": 20414784,
+      "added": "2026-12-07T18:12:30.555Z"
+    },
+    {
+      "name": "tripo_model_0729efe3_meshopt.glb",
+      "size": 19491672,
+      "added": "2026-12-07T18:57:06.911Z"
+    },
+    {
+      "name": "tripo_model_9f1f9dca_meshopt.glb",
+      "size": 19024728,
+      "added": "2026-12-07T17:59:56.486Z"
+    },
+    {
+      "name": "tripo_model_b6df2d05_meshopt.glb",
+      "size": 19828952,
+      "added": "2026-12-07T18:01:40.246Z"
+    },
+    {
+      "name": "tripo_model_0dafed27_meshopt.glb",
+      "size": 20206740,
+      "added": "2026-12-07T17:45:15.771Z"
+    },
+    {
+      "name": "tripo_model_d69dfc62_meshopt.glb",
+      "size": 20489032,
+      "added": "2026-12-07T17:51:18.321Z"
+    }
+  ]
+}

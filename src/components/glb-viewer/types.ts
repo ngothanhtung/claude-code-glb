@@ -1,3 +1,5 @@
+import type { LightingId } from "./lighting";
+
 export type ViewerSettings = {
   autoRotate: boolean;
   showGrid: boolean;
@@ -7,6 +9,7 @@ export type ViewerSettings = {
   envIntensity: number;
   /** Degrees around the Y axis */
   envRotation: number;
+  lighting: LightingId;
 };
 
 export type ModelStats = {
@@ -26,4 +29,5 @@ export const DEFAULT_SETTINGS: ViewerSettings = {
   exposure: 1,
   envIntensity: 1,
   envRotation: 0,
+  lighting: "studio",
 };

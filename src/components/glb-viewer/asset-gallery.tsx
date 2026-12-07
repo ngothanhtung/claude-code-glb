@@ -1,0 +1,296 @@
+"use client";
+
+import { useMemo, useState, type PointerEvent } from "react";
+import {
+  closestCenter,
+  DndContext,
+  KeyboardSensor,
+  PointerSensor,
+  useSensor,
+  useSensors,
+  type DragEndEvent,
+} from "@dnd-kit/core";
+import { arrayMove, rectSortingStrategy, SortableContext, sortableKeyboardCoordinates, useSortable } from "@dnd-kit/sortable";
+import { CSS } from "@dnd-kit/utilities";
+import { ArrowDownUp, CalendarArrowDown, Check, FileBox, GripVertical, Loader2, Rotate3d } from "lucide-react";
+import { toast } from "sonner";
+import Link from "next/link";
+import { Button } from "@/components/ui/button";
+import { modelHref } from "@/lib/asset-paths";
+import { cn } from "cn";
+import type { AssetItem } from "./use-assets";
+
+/**
+ * Card backdrop: dark warm vignette with a soft floor glow, like a character gallery.
+ * Inside a `group` (gallery card) the glow brightens and the render zooms gently on hover.
+ */
+export function AssetThumb({ item, className }: { item: AssetItem; className?: string }) {
+  return (
+    <div
+      className={cn(
+        "relative overflow-hidden bg-[radial-gradient(ellipse_90%_70%_at_50%_95%,#3d2c20_0%,#1b1410_55%,#0d0a08_100%)]",
+        className,
+      )}
+    >
+      <div
+        aria-hidden
+        className="absolute bottom-[6%] left-1/2 h-[9%] w-3/4 -translate-x-1/2 rounded-[50%] bg-amber-100/15 blur-xl transition-[background-color,width] duration-500 group-hover:w-[85%] group-hover:bg-amber-100/30"
+      />
+      {item.thumbnailUrl ? (
+        // key: a new URL (session blob → saved file) gets a fresh fade-in.
+        <ThumbImage key={item.thumbnailUrl} src={item.thumbnailUrl} />
+      ) : (
+        <div className="absolute inset-0 flex items-center justify-center text-white/40">
+          {item.thumbnailState === "failed" ? (
+            <FileBox className="size-5" />
+          ) : item.thumbnailState === "rendering" ? (
+            <Loader2 className="size-5 animate-spin" />
+          ) : null}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Fades in once decoded instead of popping in line by line. Inside a gallery card (`group`),
+ * hovering zooms the character in a touch.
+ */
+function ThumbImage({ src }: { src: string }) {
+  const [loaded, setLoaded] = useState(false);
+  return (
+    // Thumbnails are pre-sized renders (or session blob URLs); Next image optimization adds nothing here.
+    // eslint-disable-next-line @next/next/no-img-element
+    <img
+      src={src}
+      alt=""
+      draggable={false}
+      loading="lazy"
+      decoding="async"
+      onLoad={() => setLoaded(true)}
+      data-loaded={loaded || undefined}
+      className="absolute inset-0 size-full origin-[50%_60%] scale-[0.97] object-contain opacity-0 transition-[opacity,scale] duration-700 ease-[cubic-bezier(0.22,1,0.36,1)] data-loaded:scale-100 data-loaded:opacity-100 motion-safe:group-hover:scale-[1.045]"
+    />
+  );
+}
+
+type AssetGalleryProps = {
+  items: AssetItem[];
+  loading: boolean;
+  /** Persist a new order to data.json. Omit to hide reordering (e.g. in production). */
+  onSaveOrder?: (order: string[]) => Promise<void>;
+};
+
+/**
+ * Full-width card wall in data.json order. "Reorder" switches to drag-and-drop mode
+ * (mouse, touch or keyboard: focus a card, Space, arrows, Space); "Save order" writes data.json.
+ */
+export function AssetGallery({ items, loading, onSaveOrder }: AssetGalleryProps) {
+  const pending = items.filter((i) => i.thumbnailState === "queued" || i.thumbnailState === "rendering").length;
+
+  /** Working order while reordering; null when not in reorder mode. */
+  const [draft, setDraft] = useState<string[] | null>(null);
+  const [saving, setSaving] = useState(false);
+  const editing = draft !== null;
+
+  // Live item data (thumbnails keep updating) in draft order; models added meanwhile go last.
+  const ordered = useMemo(() => {
+    if (!draft) return items;
+    const byName = new Map(items.map((i) => [i.name, i]));
+    const inDraft = new Set(draft);
+    return [
+      ...draft.flatMap((name) => byName.get(name) ?? []),
+      ...items.filter((i) => !inDraft.has(i.name)),
+    ];
+  }, [items, draft]);
+  const dirty = editing && ordered.some((item, i) => item.name !== items[i]?.name);
+
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
+  );
+
+  const onDragEnd = ({ active, over }: DragEndEvent) => {
+    if (!over || active.id === over.id) return;
+    const names = ordered.map((i) => i.name);
+    setDraft(arrayMove(names, names.indexOf(String(active.id)), names.indexOf(String(over.id))));
+  };
+
+  const save = async () => {
+    if (!onSaveOrder) return;
+    setSaving(true);
+    try {
+      await onSaveOrder(ordered.map((i) => i.name));
+      toast.success("Order saved", { description: "public/assets/data.json" });
+      setDraft(null);
+    } catch (error) {
+      toast.error("Could not save order", { description: (error as Error).message });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const sortNewestFirst = () =>
+    setDraft([...ordered].sort((a, b) => b.added.localeCompare(a.added)).map((i) => i.name));
+
+  return (
+    // Scrolls with the page (not an inner box), so the scroll position can be restored.
+    <div className="bg-background">
+      <div className="p-4">
+        <div className="mb-4 flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
+          <div className="min-w-0">
+            <h2 className="text-lg font-semibold tracking-tight">Models</h2>
+            <p className="text-sm text-muted-foreground">
+              {editing
+                ? "Drag cards to arrange them, then save — the order is stored in public/assets/data.json"
+                : `${loading ? "Loading…" : `${items.length} in public/assets`} · click a card to open, or drop a .glb anywhere`}
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {pending > 0 && !editing && (
+              <span className="mr-2 flex items-center gap-2 text-xs text-muted-foreground">
+                <Loader2 className="size-3.5 animate-spin" />
+                Rendering previews · {pending} left
+              </span>
+            )}
+            {onSaveOrder &&
+              (editing ? (
+                <>
+                  <Button variant="ghost" size="sm" onClick={sortNewestFirst} disabled={saving}>
+                    <CalendarArrowDown />
+                    Newest first
+                  </Button>
+                  <Button variant="outline" size="sm" onClick={() => setDraft(null)} disabled={saving}>
+                    Cancel
+                  </Button>
+                  <Button size="sm" onClick={save} disabled={!dirty || saving}>
+                    {saving ? <Loader2 className="animate-spin" /> : <Check />}
+                    Save order
+                  </Button>
+                </>
+              ) : (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setDraft(items.map((i) => i.name))}
+                  disabled={loading || items.length < 2}
+                >
+                  <ArrowDownUp />
+                  Reorder
+                </Button>
+              ))}
+          </div>
+        </div>
+
+        {editing ? (
+          <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
+            <SortableContext items={ordered.map((i) => i.name)} strategy={rectSortingStrategy}>
+              <div className={GRID}>
+                {ordered.map((item, index) => (
+                  <SortableCard key={item.name} item={item} position={index + 1} />
+                ))}
+              </div>
+            </SortableContext>
+          </DndContext>
+        ) : (
+          <div className={GRID}>
+            {loading &&
+              Array.from({ length: 6 }, (_, i) => (
+                <div key={i} className="aspect-[3/4] animate-pulse rounded-xl bg-muted/40" />
+              ))}
+
+            {items.map((item, index) => (
+              <GalleryCard key={item.name} item={item} index={index} />
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+const GRID = "grid grid-cols-[repeat(auto-fill,minmax(min(240px,45%),1fr))] gap-4";
+
+/** Max card tilt in degrees while hovering — subtle, since the character itself turns too. */
+const TILT = 3;
+
+/**
+ * Image-only card (name and size live in the viewer's Model info panel).
+ * Enters with a short staggered rise. On hover the character turns slightly (CSS, see
+ * ThumbImage), and the card lifts, tilts a little and picks up a soft cursor-following
+ * highlight. Motion is skipped with prefers-reduced-motion.
+ */
+function GalleryCard({ item, index }: { item: AssetItem; index: number }) {
+  const onPointerMove = (e: PointerEvent<HTMLAnchorElement>) => {
+    if (e.pointerType !== "mouse") return;
+    const el = e.currentTarget;
+    const r = el.getBoundingClientRect();
+    const x = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)); // 0..1
+    const y = Math.min(1, Math.max(0, (e.clientY - r.top) / r.height));
+    el.style.setProperty("--mx", `${x * 100}%`);
+    el.style.setProperty("--my", `${y * 100}%`);
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    el.style.setProperty("--rx", `${(0.5 - y) * TILT * 2}deg`);
+    el.style.setProperty("--ry", `${(x - 0.5) * TILT * 2}deg`);
+  };
+  const onPointerLeave = (e: PointerEvent<HTMLAnchorElement>) => {
+    const el = e.currentTarget;
+    el.style.setProperty("--rx", "0deg");
+    el.style.setProperty("--ry", "0deg");
+  };
+
+  return (
+    // A real link: the model page has its own URL (refresh-safe, middle-click opens a new tab).
+    <Link
+      href={modelHref(item.name)}
+      onPointerMove={onPointerMove}
+      onPointerLeave={onPointerLeave}
+      aria-label={`Open ${item.name}`}
+      title={item.name}
+      // Stagger the first rows only, so long lists don't keep animating in.
+      style={{ animationDelay: `${Math.min(index, 16) * 35}ms` }}
+      className="group relative block rounded-xl text-left outline-none perspective-[1000px] fill-mode-both motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-4 motion-safe:duration-500"
+    >
+      <div className="relative overflow-hidden rounded-xl ring-1 ring-white/5 transition-[translate,scale,transform,box-shadow] duration-300 ease-out transform-[rotateX(var(--rx,0deg))_rotateY(var(--ry,0deg))] group-hover:shadow-[0_22px_45px_-18px_rgb(0_0_0/0.9),0_0_0_1px_rgb(255_255_255/0.14)] group-focus-visible:ring-2 group-focus-visible:ring-ring motion-safe:group-hover:-translate-y-1.5 motion-safe:group-active:scale-[0.98]">
+        <AssetThumb item={item} className="aspect-[3/4]" />
+        {/* Soft highlight that follows the cursor. */}
+        <div
+          aria-hidden
+          className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_var(--mx,50%)_var(--my,30%),rgb(255_244_230/0.12),transparent_55%)] opacity-0 transition-opacity duration-300 group-hover:opacity-100"
+        />
+        {/* "Opens in 3D" hint. */}
+        <span
+          aria-hidden
+          className="absolute right-2.5 bottom-2.5 flex size-8 translate-y-1 items-center justify-center rounded-full bg-black/55 text-white/90 opacity-0 ring-1 ring-white/15 backdrop-blur transition-[opacity,translate] duration-300 group-hover:translate-y-0 group-hover:opacity-100 group-focus-visible:translate-y-0 group-focus-visible:opacity-100"
+        >
+          <Rotate3d className="size-4" />
+        </span>
+      </div>
+    </Link>
+  );
+}
+
+function SortableCard({ item, position }: { item: AssetItem; position: number }) {
+  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: item.name });
+  return (
+    <div
+      ref={setNodeRef}
+      style={{ transform: CSS.Translate.toString(transform), transition }}
+      {...attributes}
+      {...listeners}
+      aria-label={`${item.name}, position ${position}`}
+      title={item.name}
+      data-dragging={isDragging || undefined}
+      className="group/sort relative cursor-grab touch-none rounded-xl outline-none select-none active:cursor-grabbing data-dragging:z-10"
+    >
+      <div className="relative overflow-hidden rounded-xl ring-1 ring-white/15 transition-[scale,rotate,box-shadow] duration-200 ease-out group-hover/sort:ring-white/30 group-focus-visible/sort:ring-2 group-focus-visible/sort:ring-ring group-data-dragging/sort:shadow-[0_28px_55px_-15px_rgb(0_0_0/0.95)] group-data-dragging/sort:ring-2 group-data-dragging/sort:ring-primary motion-safe:group-data-dragging/sort:scale-[1.04] motion-safe:group-data-dragging/sort:rotate-1">
+        <AssetThumb item={item} className="pointer-events-none aspect-[3/4]" />
+      </div>
+      <span className="absolute top-2 left-2 flex h-6 min-w-6 items-center justify-center gap-1 rounded-md bg-black/60 px-1.5 text-xs font-medium text-white tabular-nums backdrop-blur">
+        <GripVertical className="size-3 text-white/60" />
+        {position}
+      </span>
+    </div>
+  );
+}

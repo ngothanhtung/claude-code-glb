@@ -43,3 +43,4 @@ next-env.d.ts
 # downloaded 3D models (large binaries, kept local)
 /public/assets/*.glb
 /public/assets/*.part
+/public/assets/thumbs/

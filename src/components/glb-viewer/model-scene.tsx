@@ -1,21 +1,27 @@
 "use client";
 
 import { Component, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Canvas, useThree } from "@react-three/fiber";
+import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import {
   ContactShadows,
   Environment,
   Grid,
-  OrbitControls,
   useAnimations,
   useGLTF,
 } from "@react-three/drei";
 import * as THREE from "three";
+import type { FrontAxis } from "@/lib/asset-paths";
+import { FreeOrbitControls } from "./free-orbit-controls";
+import { LIGHTING, type LightingId } from "./lighting";
 import { createClayMatcap } from "./clay-matcap";
 import type { ModelStats, ViewerSettings } from "./types";
 
 type ModelSceneProps = {
   url: string;
+  /** Axis the model faces; the initial camera looks at it from that side. */
+  front: FrontAxis;
+  /** A user background image sits behind the (transparent) canvas: hide the grid. */
+  hasBackground: boolean;
   settings: ViewerSettings;
   activeAnimation: string | null;
   playing: boolean;
@@ -30,6 +36,8 @@ type Frame = { target: THREE.Vector3; radius: number; animated: boolean };
 
 export default function ModelScene({
   url,
+  front,
+  hasBackground,
   settings,
   activeAnimation,
   playing,
@@ -39,6 +47,7 @@ export default function ModelScene({
   onCaptureReady,
 }: ModelSceneProps) {
   const [frame, setFrame] = useState<Frame | null>(null);
+  const rotation = THREE.MathUtils.degToRad(settings.envRotation);
 
   return (
     <Canvas
@@ -58,12 +67,7 @@ export default function ModelScene({
     >
       <ToneMapping exposure={settings.exposure} />
 
-      {/* Real studio HDRI (Poly Haven, CC0) — bright, even softbox lighting */}
-      <Environment
-        files="/hdri/studio_small_09_1k.hdr"
-        environmentIntensity={settings.envIntensity}
-        environmentRotation={[0, THREE.MathUtils.degToRad(settings.envRotation), 0]}
-      />
+      <Lighting id={settings.lighting} intensity={settings.envIntensity} rotation={rotation} />
 
       <ModelErrorBoundary key={url} onError={onError}>
         <Suspense fallback={null}>
@@ -78,47 +82,58 @@ export default function ModelScene({
         </Suspense>
       </ModelErrorBoundary>
 
-      {frame && (
-        // Shadows re-render the whole model from above; for static models bake them once.
-        <ContactShadows
-          key={`${url}-${frame.animated}`}
-          frames={frame.animated ? Infinity : 1}
-          position={[0, 0, 0]}
-          opacity={0.5}
-          scale={8}
-          blur={2.4}
-          far={3}
-        />
-      )}
+      <Floor>
+        {frame && (
+          // Shadows re-render the whole model from above; for static models bake them once.
+          <ContactShadows
+            key={`${url}-${frame.animated}`}
+            frames={frame.animated ? Infinity : 1}
+            position={[0, 0, 0]}
+            opacity={hasBackground ? 0.6 : 0.5}
+            scale={8}
+            blur={2.4}
+            far={3}
+          />
+        )}
 
-      {settings.showGrid && (
-        <Grid
-          infiniteGrid
-          cellSize={0.1}
-          sectionSize={1}
-          cellColor="#5a5d63"
-          sectionColor="#7a7d84"
-          fadeDistance={25}
-          fadeStrength={1.5}
-        />
-      )}
+        {/* A grid drawn over a photo background looks wrong; only show it on the default backdrop. */}
+        {settings.showGrid && !hasBackground && (
+          <Grid
+            infiniteGrid
+            cellSize={0.1}
+            sectionSize={1}
+            cellColor="#5a5d63"
+            sectionColor="#7a7d84"
+            fadeDistance={25}
+            fadeStrength={1.5}
+          />
+        )}
+      </Floor>
 
-      {/*
-        Turntable-style orbit: horizontal drag spins 360° around the model's vertical axis,
-        vertical tilt is clamped so the camera can't flip over the top or dive under the floor.
-      */}
-      <OrbitControls
-        makeDefault
+      <FreeOrbitControls
+        frame={frame}
+        front={front}
+        resetSignal={resetSignal}
         autoRotate={settings.autoRotate}
         autoRotateSpeed={1.5}
-        enableDamping
-        dampingFactor={0.15}
-        rotateSpeed={0.8}
-        minPolarAngle={0.1}
-        maxPolarAngle={Math.PI * 0.58}
       />
-      <CameraRig frame={frame} resetSignal={resetSignal} />
     </Canvas>
+  );
+}
+
+/**
+ * HDRI lighting for the model only (never rendered as a background). Each preset is wrapped in
+ * Suspense with the studio HDRI as fallback, so switching presets never leaves the model unlit.
+ */
+function Lighting({ id, intensity, rotation }: { id: LightingId; intensity: number; rotation: number }) {
+  const env = (file: string) => (
+    <Environment files={file} environmentIntensity={intensity} environmentRotation={[0, rotation, 0]} />
+  );
+  if (id === "studio") return env(LIGHTING.studio.file);
+  return (
+    <Suspense fallback={env(LIGHTING.studio.file)}>
+      {env(LIGHTING[id].file)}
+    </Suspense>
   );
 }
 
@@ -135,40 +150,16 @@ function ToneMapping({ exposure }: { exposure: number }) {
   return null;
 }
 
-/** Frames the model from the front (glTF faces +Z) with a slight elevation. */
-type OrbitLike = {
-  target: THREE.Vector3;
-  minDistance: number;
-  maxDistance: number;
-  update: () => void;
-};
-
-function CameraRig({ frame, resetSignal }: { frame: Frame | null; resetSignal: number }) {
-  const get = useThree((s) => s.get);
-  // Subscribe so the rig re-runs once OrbitControls registers as default controls.
-  const hasControls = useThree((s) => s.controls !== null);
-
-  useEffect(() => {
-    if (!frame || !hasControls) return;
-    const { camera, controls, invalidate } = get();
-    const orbit = controls as unknown as OrbitLike;
-    const fov = THREE.MathUtils.degToRad((camera as THREE.PerspectiveCamera).fov);
-    const distance = (frame.radius / Math.sin(fov / 2)) * 1.05;
-    const direction = new THREE.Vector3(0, 0.25, 1).normalize();
-
-    camera.position.copy(frame.target).addScaledVector(direction, distance);
-    camera.near = distance / 100;
-    camera.far = distance * 100;
-    camera.updateProjectionMatrix();
-
-    orbit.target.copy(frame.target);
-    orbit.minDistance = frame.radius * 0.3;
-    orbit.maxDistance = distance * 6;
-    orbit.update();
-    invalidate();
-  }, [frame, hasControls, resetSignal, get]);
-
-  return null;
+/**
+ * Grid + contact shadow. Hidden while the camera is below the floor plane (free orbit lets you
+ * look from underneath), where they would only be drawn across the model.
+ */
+function Floor({ children }: { children: ReactNode }) {
+  const ref = useRef<THREE.Group>(null);
+  useFrame(({ camera }) => {
+    if (ref.current) ref.current.visible = camera.position.y > 0;
+  });
+  return <group ref={ref}>{children}</group>;
 }
 
 type ModelProps = {

@@ -4,13 +4,17 @@
  * so the CLI can run this file directly with Node's type stripping.
  */
 
+import { randomUUID } from "node:crypto";
 import { createWriteStream } from "node:fs";
-import { mkdir, open, readdir, rename, rm, stat } from "node:fs/promises";
+import { mkdir, open, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
+import { readManifest, syncManifest, upsertManifestEntry, writeManifest } from "./asset-manifest.ts";
+import { THUMBNAIL_DIR, thumbnailFileName } from "./asset-paths.ts";
 
 export const MAX_GLB_BYTES = 1024 * 1024 * 1024; // 1 GB safety cap
+export const MAX_THUMBNAIL_BYTES = 5 * 1024 * 1024;
 
 export type GlbInfo = {
   size: number;
@@ -24,12 +28,26 @@ export type GlbAsset = {
   name: string;
   size: number;
   modified: string;
+  /** When it was added to the library (from data.json). */
+  added: string;
+  generator?: string;
+  /** mtime (ms) of an up-to-date thumbnail, or null if missing / older than the model. */
+  thumbnailVersion: number | null;
+};
+
+export type AssetList = {
+  /** In data.json order. */
+  assets: GlbAsset[];
+  /** Set when data.json couldn't be read; the list then falls back to newest first. */
+  manifestError: string | null;
 };
 
 export type DownloadResult = {
   fileName: string;
   filePath: string;
   skipped: boolean;
+  /** Why nothing was saved: the name already exists, or the same name was already downloading. */
+  reason?: "exists" | "in-progress";
   info: GlbInfo | null;
 };
 
@@ -90,6 +108,14 @@ export async function inspectGlb(file: string): Promise<GlbInfo> {
   }
 }
 
+/** Downloads running in this process, by target file path. */
+const inFlight = new Map<string, Promise<DownloadResult>>();
+
+/**
+ * Download a .glb into `opts.outDir`. Duplicates are detected by file name (unless `force`):
+ * - a file with that name already exists → skipped;
+ * - the same name is already being downloaded (another tab, a double submit) → waits, then skipped.
+ */
 export async function downloadGlb(rawUrl: string, opts: DownloadOptions): Promise<DownloadResult> {
   let url: URL;
   try {
@@ -103,12 +129,30 @@ export async function downloadGlb(rawUrl: string, opts: DownloadOptions): Promis
 
   const fileName = fileNameFor(url, opts.name);
   const filePath = path.join(opts.outDir, fileName);
-  const exists = await stat(filePath).then(
-    () => true,
-    () => false,
-  );
-  if (exists && !opts.force) return { fileName, filePath, skipped: true, info: null };
 
+  const running = inFlight.get(filePath);
+  if (running) {
+    const first = await running;
+    return { ...first, skipped: true, reason: "in-progress", info: null };
+  }
+
+  // Registered synchronously (before any await), so a second request can't slip past the check.
+  const job = (async (): Promise<DownloadResult> => {
+    if (!opts.force && (await fileExists(filePath))) {
+      return { fileName, filePath, skipped: true, reason: "exists", info: null };
+    }
+    return runDownload(url, fileName, opts);
+  })();
+  inFlight.set(filePath, job);
+  try {
+    return await job;
+  } finally {
+    inFlight.delete(filePath);
+  }
+}
+
+async function runDownload(url: URL, fileName: string, opts: DownloadOptions): Promise<DownloadResult> {
+  const filePath = path.join(opts.outDir, fileName);
   const res = await fetch(url, { redirect: "follow" });
   if (!res.ok || !res.body) {
     const hint = res.status === 403 ? " — the signed link has probably expired" : "";
@@ -118,7 +162,8 @@ export async function downloadGlb(rawUrl: string, opts: DownloadOptions): Promis
   if (total > MAX_GLB_BYTES) throw new Error("File is larger than 1 GB");
 
   await mkdir(opts.outDir, { recursive: true });
-  const temp = `${filePath}.part`;
+  // Unique temp name: two processes (dev server + CLI) never write into the same file.
+  const temp = `${filePath}.${randomUUID().slice(0, 8)}.part`;
   try {
     let received = 0;
     const body = Readable.fromWeb(res.body as import("node:stream/web").ReadableStream);
@@ -131,7 +176,22 @@ export async function downloadGlb(rawUrl: string, opts: DownloadOptions): Promis
 
     // Only a verified file ever gets the real name; failures leave nothing behind.
     const info = await inspectGlb(temp);
+
+    // Another process may have saved the same name meanwhile: keep that one.
+    if (!opts.force && (await fileExists(filePath))) {
+      await rm(temp, { force: true });
+      return { fileName, filePath, skipped: true, reason: "exists", info: null };
+    }
+
     await rename(temp, filePath);
+    await upsertManifestEntry(opts.outDir, {
+      name: fileName,
+      size: info.size,
+      added: new Date().toISOString(),
+      generator: info.generator,
+    }).catch(() => {
+      // A broken data.json must not fail the download; the next listing reports it.
+    });
     return { fileName, filePath, skipped: false, info };
   } catch (error) {
     await rm(temp, { force: true });
@@ -139,15 +199,80 @@ export async function downloadGlb(rawUrl: string, opts: DownloadOptions): Promis
   }
 }
 
-export async function listGlbAssets(dir: string): Promise<GlbAsset[]> {
+const fileExists = (file: string) =>
+  stat(file).then(
+    (s) => s.isFile(),
+    () => false,
+  );
+
+/**
+ * List the .glb files in `dir`, ordered by data.json. With `persist`, the manifest is
+ * rewritten when it is out of sync with the folder (new or deleted files).
+ */
+export async function listGlbAssets(dir: string, { persist = false } = {}): Promise<AssetList> {
   const entries = await readdir(dir, { withFileTypes: true }).catch(() => []);
-  const assets = await Promise.all(
+  const files = await Promise.all(
     entries
       .filter((e) => e.isFile() && e.name.toLowerCase().endsWith(".glb"))
       .map(async (e) => {
         const s = await stat(path.join(dir, e.name));
-        return { name: e.name, size: s.size, modified: s.mtime.toISOString() };
+        const thumb = await stat(path.join(dir, THUMBNAIL_DIR, thumbnailFileName(e.name))).catch(() => null);
+        // A thumbnail older than its model (re-downloaded with --force) is treated as missing.
+        const thumbnailVersion = thumb && thumb.mtimeMs >= s.mtimeMs ? Math.round(thumb.mtimeMs) : null;
+        return { name: e.name, size: s.size, mtime: s.mtime, thumbnailVersion };
       }),
   );
-  return assets.sort((a, b) => b.modified.localeCompare(a.modified));
+
+  let manifestError: string | null = null;
+  let manifest = await readManifest(dir).catch((error: Error) => {
+    manifestError = error.message;
+    return null;
+  });
+
+  if (manifest) {
+    const synced = syncManifest(manifest, files);
+    manifest = synced.manifest;
+    if (synced.changed && persist) await writeManifest(dir, manifest).catch(() => {});
+  } else {
+    // Unreadable manifest: newest first, and leave the file alone so the user can fix it.
+    manifest = syncManifest({ version: 1, items: [] }, files).manifest;
+  }
+
+  const byName = new Map(files.map((f) => [f.name, f]));
+  const assets = manifest.items.map((entry): GlbAsset => {
+    const file = byName.get(entry.name)!;
+    return {
+      name: entry.name,
+      size: file.size,
+      modified: file.mtime.toISOString(),
+      added: entry.added,
+      generator: entry.generator,
+      thumbnailVersion: file.thumbnailVersion,
+    };
+  });
+  return { assets, manifestError };
+}
+
+/**
+ * Store a rendered thumbnail for an existing model. The image is produced in the browser
+ * (see thumbnail-renderer.ts); only WebP/PNG for a .glb that actually exists is accepted.
+ */
+export async function saveThumbnail(dir: string, assetName: string, bytes: Uint8Array): Promise<number> {
+  if (sanitizeFileName(assetName) !== assetName) throw new Error("Invalid asset name");
+  const model = await stat(path.join(dir, assetName)).catch(() => null);
+  if (!model?.isFile()) throw new Error(`Unknown asset ${assetName}`);
+  if (bytes.byteLength === 0 || bytes.byteLength > MAX_THUMBNAIL_BYTES) throw new Error("Thumbnail must be 1 byte–5 MB");
+
+  const head = Buffer.from(bytes.subarray(0, 12));
+  const isWebp = head.toString("ascii", 0, 4) === "RIFF" && head.toString("ascii", 8, 12) === "WEBP";
+  const isPng = head.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
+  if (!isWebp && !isPng) throw new Error("Thumbnail must be a WebP or PNG image");
+
+  const thumbDir = path.join(dir, THUMBNAIL_DIR);
+  await mkdir(thumbDir, { recursive: true });
+  const target = path.join(thumbDir, thumbnailFileName(assetName));
+  const temp = `${target}.part`;
+  await writeFile(temp, bytes);
+  await rename(temp, target);
+  return Math.round((await stat(target)).mtimeMs);
 }

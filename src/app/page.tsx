@@ -1,5 +1,5 @@
-import { GlbViewer } from "@/components/glb-viewer/glb-viewer";
+import { GalleryPage } from "@/components/glb-viewer/gallery-page";
 
 export default function Home() {
-  return <GlbViewer />;
+  return <GalleryPage />;
 }

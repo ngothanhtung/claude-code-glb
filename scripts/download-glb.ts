@@ -55,7 +55,8 @@ for (const url of urls) {
 
     const shown = result.filePath.startsWith(ROOT + path.sep) ? path.relative(ROOT, result.filePath) : result.filePath;
     if (result.skipped) {
-      console.log(`• ${shown} already exists — skipped (use --force to overwrite)`);
+      const why = result.reason === "in-progress" ? "is already being downloaded" : "already exists";
+      console.log(`• ${shown} ${why} — skipped (use --force to overwrite)`);
       continue;
     }
     const info = result.info!;
