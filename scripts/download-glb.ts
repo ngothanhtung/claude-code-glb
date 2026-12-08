@@ -1,5 +1,5 @@
 /**
- * Download one or more .glb files into public/assets/ and verify they are valid binary glTF.
+ * Download one or more .glb files into public/assets/models/<id>/ and verify they are valid binary glTF.
  *
  * Usage:
  *   npm run glb:download -- "<url>" ["<url>" ...] [--name my_model] [--force] [--out-dir dir]
@@ -19,7 +19,7 @@ const args = process.argv.slice(2);
 const urls: string[] = [];
 let name: string | null = null;
 let force = false;
-let outDir = path.join(ROOT, "public", "assets");
+let outDir = path.join(ROOT, "public", "assets", "models");
 for (let i = 0; i < args.length; i++) {
   if (args[i] === "--force") force = true;
   else if (args[i] === "--name") name = args[++i];

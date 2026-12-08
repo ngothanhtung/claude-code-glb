@@ -2,6 +2,12 @@
   "version": 1,
   "items": [
     {
+      "name": "tripo_rigging_bcf8b537-9d81-4b32-a621-c51302d06d09_meshopt_bones.glb",
+      "size": 7488596,
+      "added": "2026-12-08T05:20:38.401Z",
+      "generator": "Studio 3DR bone chains"
+    },
+    {
       "name": "tripo_rigging_ccb26dac-d3eb-4da4-ac24-fda9f451c173_meshopt.glb",
       "size": 4393628,
       "added": "2026-12-08T04:11:00.979Z",
@@ -11,6 +17,66 @@
       "name": "tripo_rigging_fc2305d5-5a0b-4774-9e7d-147b757eaf83_meshopt.glb",
       "size": 6083764,
       "added": "2026-12-08T04:09:47.843Z",
+      "generator": "gltfpack 1.2"
+    },
+    {
+      "name": "tripo_pbr_model_067a7576-3b4e-4fa0-8756-c01716bc0fdd_meshopt.glb",
+      "size": 32066628,
+      "added": "2026-12-08T05:20:29.748Z",
+      "generator": "gltfpack 1.2"
+    },
+    {
+      "name": "tripo_pbr_model_b9f0df46-1caf-4ff1-a51b-c666df69517c_meshopt.glb",
+      "size": 35470036,
+      "added": "2026-12-08T05:19:30.257Z",
+      "generator": "gltfpack 1.2"
+    },
+    {
+      "name": "tripo_pbr_model_3df7fdb6-a035-4c7b-93dd-bfd3d3bcd3ff_meshopt.glb",
+      "size": 29402916,
+      "added": "2026-12-08T05:18:01.711Z",
+      "generator": "gltfpack 1.2"
+    },
+    {
+      "name": "tripo_pbr_model_e990e2e6-d088-4caa-859d-02696a3c1c13_meshopt.glb",
+      "size": 30310852,
+      "added": "2026-12-08T05:16:15.868Z",
+      "generator": "gltfpack 1.2"
+    },
+    {
+      "name": "tripo_pbr_model_a443e1c6-5055-4f70-b772-93faec23720f_meshopt.glb",
+      "size": 43220544,
+      "added": "2026-12-08T05:09:04.254Z",
+      "generator": "gltfpack 1.2"
+    },
+    {
+      "name": "tripo_texture_72d230a6-5a1c-4f17-8158-d08fdeebc925_meshopt.glb",
+      "size": 20778964,
+      "added": "2026-12-08T05:11:40.514Z",
+      "generator": "gltfpack 1.2"
+    },
+    {
+      "name": "tripo_pbr_model_72408c83-145e-4f7e-9bd3-fc2aab376bba_meshopt.glb",
+      "size": 23218808,
+      "added": "2026-12-08T05:15:18.795Z",
+      "generator": "gltfpack 1.2"
+    },
+    {
+      "name": "tripo_model_bc74d40c_meshopt.glb",
+      "size": 20660296,
+      "added": "2026-12-08T05:10:45.199Z",
+      "generator": "gltfpack 1.2"
+    },
+    {
+      "name": "tripo_pbr_model_1bbbff3b-b4be-47f4-b041-a0d9d2e144a9_meshopt.glb",
+      "size": 43706820,
+      "added": "2026-12-08T05:08:10.698Z",
+      "generator": "gltfpack 1.2"
+    },
+    {
+      "name": "tripo_pbr_model_7c475431-d750-4326-919c-37dec834cb65_meshopt.glb",
+      "size": 40148316,
+      "added": "2026-12-08T05:02:38.519Z",
       "generator": "gltfpack 1.2"
     },
     {

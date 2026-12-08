@@ -27,7 +27,7 @@ type DownloadFormProps = {
   className?: string;
 };
 
-/** Top-bar form: download a .glb from a URL into public/assets, then tell the gallery to refresh. */
+/** Top-bar form: download a .glb from a URL into public/assets/models, then tell the gallery to refresh. */
 type DuplicateReason = "exists" | "in-progress";
 
 const DUPLICATE_MESSAGES: Record<DuplicateReason, { title: string; detail: string }> = {
@@ -91,7 +91,7 @@ export function AssetDownloadForm({ onDownloaded, className }: DownloadFormProps
       <Input
         id="glb-url"
         type="url"
-        placeholder="Paste a .glb URL to download into public/assets"
+        placeholder="Paste a .glb URL to download into the library"
         value={url}
         onChange={(e) => setUrl(e.target.value)}
         disabled={downloading}

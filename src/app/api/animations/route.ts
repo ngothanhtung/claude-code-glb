@@ -1,15 +1,18 @@
 import { connection, NextResponse } from "next/server";
-import { AnimationExistsError, listAnimations, saveAnimationFromUrl } from "@/lib/animation-library";
+import { AnimationExistsError, listAllAnimations, listAnimations, saveAnimationFromUrl } from "@/lib/animation-library";
 
 const DEV = process.env.NODE_ENV !== "production";
 
 /**
  * A character's motion library (see src/lib/animation-library.ts).
  * GET ?model=<id> → { files: [{ name, url }] }.
+ * GET ?all → { characters: [{ model, names }] }, every character that has animations.
  */
 export async function GET(request: Request) {
   await connection(); // read the folder on every request, never at build time
-  const model = new URL(request.url).searchParams.get("model");
+  const params = new URL(request.url).searchParams;
+  if (params.has("all")) return NextResponse.json({ characters: await listAllAnimations() });
+  const model = params.get("model");
   if (!model) return NextResponse.json({ error: "Missing model" }, { status: 400 });
   try {
     return NextResponse.json({ files: await listAnimations(model) });
@@ -20,7 +23,7 @@ export async function GET(request: Request) {
 
 /**
  * Add an animation to one character: POST { url, name, model, replace? }.
- * Downloads the Tripo retarget export to public/animations/<model>/<name>.glb.
+ * Downloads the Tripo retarget export to public/assets/models/<model>/animations/<name>.glb.
  * Development only, like model downloads (the server fetches a URL and writes into public/).
  */
 export async function POST(request: Request) {

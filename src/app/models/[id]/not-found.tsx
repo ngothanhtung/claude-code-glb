@@ -9,7 +9,7 @@ export default function ModelNotFound() {
         <FileQuestion className="size-8 text-muted-foreground" />
         <h1 className="font-medium">Model not found</h1>
         <p className="text-sm text-muted-foreground">
-          There&apos;s no such .glb in public/assets — it may have been renamed or deleted.
+          There&apos;s no such model in public/assets/models — it may have been renamed or deleted.
         </p>
         <Link href="/" className={buttonVariants({ variant: "outline", size: "sm" })}>
           Back to models

@@ -1,5 +1,5 @@
 /**
- * public/assets/data.json — the hand-arrangeable index of the model library.
+ * public/assets/models/data.json — the hand-arrangeable index of the model library.
  *
  *   { "version": 1, "items": [ { "name": "model.glb", "size": 123, "added": "<ISO>", ... }, ... ] }
  *

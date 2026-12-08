@@ -1,20 +1,17 @@
-import path from "node:path";
 import { connection, NextResponse } from "next/server";
-import { ANIMATIONS_DIR } from "@/lib/animation-library";
 import { reorderManifest } from "@/lib/asset-manifest";
 import { trashAsset } from "@/lib/asset-trash";
-import { downloadGlb, listGlbAssets } from "@/lib/glb-assets";
+import { downloadGlb, listGlbAssets, MODELS_DIR } from "@/lib/glb-assets";
 
-const ASSETS_DIR = path.join(process.cwd(), "public", "assets");
 const DEV = process.env.NODE_ENV !== "production";
 
 /**
- * List .glb files in public/assets, in data.json order.
+ * List the models in public/assets/models, in data.json order.
  * In development the manifest is also brought in sync with the folder (new / deleted files).
  */
 export async function GET() {
   await connection(); // read the folder on every request, never at build time
-  return NextResponse.json(await listGlbAssets(ASSETS_DIR, { persist: DEV }));
+  return NextResponse.json(await listGlbAssets(MODELS_DIR, { persist: DEV }));
 }
 
 /** Save a new gallery order: PUT { order: ["a.glb", "b.glb", ...] } → rewrites data.json. Dev only. */
@@ -35,15 +32,15 @@ export async function PUT(request: Request) {
   }
 
   try {
-    await reorderManifest(ASSETS_DIR, order);
-    return NextResponse.json(await listGlbAssets(ASSETS_DIR, { persist: true }));
+    await reorderManifest(MODELS_DIR, order);
+    return NextResponse.json(await listGlbAssets(MODELS_DIR, { persist: true }));
   } catch (error) {
     return NextResponse.json({ error: (error as Error).message }, { status: 400 });
   }
 }
 
 /**
- * Download a .glb from a URL into public/assets.
+ * Download a .glb from a URL into public/assets/models/<id>/.
  * Development only: the server fetches arbitrary URLs and writes to disk, and files added to
  * public/ after `next build` are not served in production anyway.
  */
@@ -64,7 +61,7 @@ export async function POST(request: Request) {
 
   try {
     const result = await downloadGlb(body.url, {
-      outDir: ASSETS_DIR,
+      outDir: MODELS_DIR,
       name: typeof body.name === "string" && body.name.trim() ? body.name : null,
       force: body.force === true,
     });
@@ -91,7 +88,7 @@ export async function DELETE(request: Request) {
   const name = new URL(request.url).searchParams.get("name");
   if (!name) return NextResponse.json({ error: "Missing name" }, { status: 400 });
   try {
-    return NextResponse.json(await trashAsset(ASSETS_DIR, ANIMATIONS_DIR, name));
+    return NextResponse.json(await trashAsset(MODELS_DIR, name));
   } catch (error) {
     return NextResponse.json({ error: (error as Error).message }, { status: 400 });
   }

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState, type PointerEvent } from "react";
+import { useEffect, useMemo, useState, type CSSProperties, type PointerEvent } from "react";
 import {
   closestCenter,
   DndContext,
@@ -24,7 +24,7 @@ import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { modelHref } from "@/lib/asset-paths";
 import { cn } from "cn";
-import { PAGE_SIZE, pageCountFor } from "./gallery-location";
+import { pageCountFor, useCardSize } from "./gallery-location";
 import { GalleryPagination } from "./gallery-pagination";
 import type { AssetItem } from "./use-assets";
 
@@ -88,6 +88,10 @@ type AssetGalleryProps = {
   /** 1-based page to show (clamped to the last page). */
   page: number;
   onPageChange: (page: number) => void;
+  /** Cards per page. */
+  pageSize: number;
+  /** Pick another page size; omit to hide the choice. */
+  onPageSizeChange?: (size: number) => void;
   /** Persist a new order to data.json. Omit to hide reordering (e.g. in production). */
   onSaveOrder?: (order: string[]) => Promise<void>;
   /** Delete a model (two-click confirm on each card). Omit to hide (e.g. in production). */
@@ -95,11 +99,20 @@ type AssetGalleryProps = {
 };
 
 /**
- * Full-width card wall in data.json order, PAGE_SIZE cards per page. "Reorder" switches to
+ * Full-width card wall in data.json order, `pageSize` cards per page. "Reorder" switches to
  * drag-and-drop mode over every model at once, so cards can move across pages (mouse, touch or
  * keyboard: focus a card, Space, arrows, Space); "Save order" writes data.json.
  */
-export function AssetGallery({ items, loading, page, onPageChange, onSaveOrder, onDelete }: AssetGalleryProps) {
+export function AssetGallery({
+  items,
+  loading,
+  page,
+  onPageChange,
+  pageSize,
+  onPageSizeChange,
+  onSaveOrder,
+  onDelete,
+}: AssetGalleryProps) {
   const pending = items.filter((i) => i.thumbnailState === "queued" || i.thumbnailState === "rendering").length;
 
   /** Working order while reordering; null when not in reorder mode. */
@@ -116,9 +129,10 @@ export function AssetGallery({ items, loading, page, onPageChange, onSaveOrder, 
   }, [items, draft]);
   const dirty = editing && ordered.some((item, i) => item.name !== items[i]?.name);
 
-  const pageCount = pageCountFor(items.length);
+  const cardSize = useCardSize();
+  const pageCount = pageCountFor(items.length, pageSize);
   const current = Math.min(page, pageCount);
-  const visible = items.slice((current - 1) * PAGE_SIZE, current * PAGE_SIZE);
+  const visible = items.slice((current - 1) * pageSize, current * pageSize);
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
@@ -138,7 +152,7 @@ export function AssetGallery({ items, loading, page, onPageChange, onSaveOrder, 
     setSaving(true);
     try {
       await onSaveOrder(ordered.map((i) => i.name));
-      toast.success("Order saved", { description: "public/assets/data.json" });
+      toast.success("Order saved", { description: "public/assets/models/data.json" });
       setDraft(null);
     } catch (error) {
       toast.error("Could not save order", {
@@ -154,15 +168,15 @@ export function AssetGallery({ items, loading, page, onPageChange, onSaveOrder, 
 
   return (
     // Scrolls with the page (not an inner box), so the scroll position can be restored.
-    <div className="bg-background">
+    <div className="bg-background" style={{ "--card-min": `${cardSize}px` } as CSSProperties}>
       <div className="p-4">
         <div className="mb-4 flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
           <div className="min-w-0">
             <h2 className="text-lg font-semibold tracking-tight">Models</h2>
             <p className="text-sm text-muted-foreground">
               {editing
-                ? `All ${items.length} models on one page — drag cards to arrange them, then save (stored in public/assets/data.json)`
-                : `${loading ? "Loading…" : `${items.length} in public/assets`} · click a card to open, or drop a .glb anywhere`}
+                ? `All ${items.length} models on one page — drag cards to arrange them, then save (stored in public/assets/models/data.json)`
+                : `${loading ? "Loading…" : `${items.length} in public/assets/models`} · click a card to open, or drop a .glb anywhere`}
             </p>
           </div>
 
@@ -226,14 +240,22 @@ export function AssetGallery({ items, loading, page, onPageChange, onSaveOrder, 
         )}
 
         {!editing && !loading && (
-          <GalleryPagination page={current} pageCount={pageCount} total={items.length} onNavigate={onPageChange} />
+          <GalleryPagination
+            page={current}
+            pageCount={pageCount}
+            pageSize={pageSize}
+            total={items.length}
+            onNavigate={onPageChange}
+            onPageSizeChange={onPageSizeChange}
+          />
         )}
       </div>
     </div>
   );
 }
 
-const GRID = "grid grid-cols-[repeat(auto-fill,minmax(min(240px,45%),1fr))] gap-4";
+/** Card width follows the size slider (`--card-min`, set on the gallery). */
+const GRID = "grid grid-cols-[repeat(auto-fill,minmax(min(var(--card-min,240px),45%),1fr))] gap-4";
 
 /** Max card tilt in degrees while hovering — subtle, since the character itself turns too. */
 const TILT = 3;

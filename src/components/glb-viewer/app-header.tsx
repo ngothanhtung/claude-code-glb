@@ -45,7 +45,7 @@ export function AppHeader() {
           <span className="flex size-8 items-center justify-center rounded-lg bg-primary text-primary-foreground">
             <Box className="size-4" />
           </span>
-          <span className="text-sm font-semibold tracking-tight">GLB Viewer</span>
+          <span className="text-sm font-semibold tracking-tight">Studio 3DR</span>
         </Link>
         {title && (
           <>

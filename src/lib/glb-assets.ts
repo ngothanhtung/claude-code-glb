@@ -6,12 +6,26 @@
 
 import { randomUUID } from "node:crypto";
 import { createWriteStream } from "node:fs";
-import { mkdir, open, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, open, readdir, rename, rm, rmdir, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { readManifest, syncManifest, upsertManifestEntry, writeManifest } from "./asset-manifest.ts";
-import { THUMBNAIL_DIR, thumbnailFileName } from "./asset-paths.ts";
+import { ANIMATIONS_FOLDER, assetId, MODELS_PATH, THUMBNAIL_FILE } from "./asset-paths.ts";
+
+/** public/assets/models — the model library (layout: see asset-paths.ts). */
+export const MODELS_DIR = path.join(process.cwd(), "public", ...MODELS_PATH.split("/"));
+
+/** A model's folder and the files in it. `name` is the .glb file name. */
+export function modelPaths(modelsDir: string, name: string) {
+  const folder = path.join(modelsDir, assetId(name));
+  return {
+    folder,
+    model: path.join(folder, name),
+    thumbnail: path.join(folder, THUMBNAIL_FILE),
+    animations: path.join(folder, ANIMATIONS_FOLDER),
+  };
+}
 
 export const MAX_GLB_BYTES = 1024 * 1024 * 1024; // 1 GB safety cap
 export const MAX_THUMBNAIL_BYTES = 5 * 1024 * 1024;
@@ -52,6 +66,7 @@ export type DownloadResult = {
 };
 
 export type DownloadOptions = {
+  /** The library folder (public/assets/models); the file goes into its own `<id>/` folder there. */
   outDir: string;
   name?: string | null;
   force?: boolean;
@@ -128,7 +143,7 @@ export async function downloadGlb(rawUrl: string, opts: DownloadOptions): Promis
   }
 
   const fileName = fileNameFor(url, opts.name);
-  const filePath = path.join(opts.outDir, fileName);
+  const filePath = modelPaths(opts.outDir, fileName).model;
 
   const running = inFlight.get(filePath);
   if (running) {
@@ -152,7 +167,7 @@ export async function downloadGlb(rawUrl: string, opts: DownloadOptions): Promis
 }
 
 async function runDownload(url: URL, fileName: string, opts: DownloadOptions): Promise<DownloadResult> {
-  const filePath = path.join(opts.outDir, fileName);
+  const { folder, model: filePath } = modelPaths(opts.outDir, fileName);
   const res = await fetch(url, { redirect: "follow" });
   if (!res.ok || !res.body) {
     const hint = res.status === 403 ? " — the signed link has probably expired" : "";
@@ -161,7 +176,7 @@ async function runDownload(url: URL, fileName: string, opts: DownloadOptions): P
   const total = Number(res.headers.get("content-length") ?? 0);
   if (total > MAX_GLB_BYTES) throw new Error("File is larger than 1 GB");
 
-  await mkdir(opts.outDir, { recursive: true });
+  await mkdir(folder, { recursive: true });
   // Unique temp name: two processes (dev server + CLI) never write into the same file.
   const temp = `${filePath}.${randomUUID().slice(0, 8)}.part`;
   try {
@@ -195,6 +210,7 @@ async function runDownload(url: URL, fileName: string, opts: DownloadOptions): P
     return { fileName, filePath, skipped: false, info };
   } catch (error) {
     await rm(temp, { force: true });
+    await rmdir(folder).catch(() => {}); // only if the failed download left it empty
     throw error;
   }
 }
@@ -206,22 +222,26 @@ const fileExists = (file: string) =>
   );
 
 /**
- * List the .glb files in `dir`, ordered by data.json. With `persist`, the manifest is
- * rewritten when it is out of sync with the folder (new or deleted files).
+ * List the models in `dir` (folders `<id>/` holding `<id>.glb`), ordered by data.json. With
+ * `persist`, the manifest is rewritten when it is out of sync with the folder (new or deleted models).
  */
 export async function listGlbAssets(dir: string, { persist = false } = {}): Promise<AssetList> {
   const entries = await readdir(dir, { withFileTypes: true }).catch(() => []);
-  const files = await Promise.all(
+  const found = await Promise.all(
     entries
-      .filter((e) => e.isFile() && e.name.toLowerCase().endsWith(".glb"))
+      .filter((e) => e.isDirectory() && !e.name.startsWith("."))
       .map(async (e) => {
-        const s = await stat(path.join(dir, e.name));
-        const thumb = await stat(path.join(dir, THUMBNAIL_DIR, thumbnailFileName(e.name))).catch(() => null);
+        const name = `${e.name}.glb`;
+        const paths = modelPaths(dir, name);
+        const s = await stat(paths.model).catch(() => null);
+        if (!s?.isFile()) return null; // a folder without its model (half-deleted, or something else)
+        const thumb = await stat(paths.thumbnail).catch(() => null);
         // A thumbnail older than its model (re-downloaded with --force) is treated as missing.
         const thumbnailVersion = thumb && thumb.mtimeMs >= s.mtimeMs ? Math.round(thumb.mtimeMs) : null;
-        return { name: e.name, size: s.size, mtime: s.mtime, thumbnailVersion };
+        return { name, size: s.size, mtime: s.mtime, thumbnailVersion };
       }),
   );
+  const files = found.filter((f) => f !== null);
 
   let manifestError: string | null = null;
   let manifest = await readManifest(dir).catch((error: Error) => {
@@ -259,7 +279,8 @@ export async function listGlbAssets(dir: string, { persist = false } = {}): Prom
  */
 export async function saveThumbnail(dir: string, assetName: string, bytes: Uint8Array): Promise<number> {
   if (sanitizeFileName(assetName) !== assetName) throw new Error("Invalid asset name");
-  const model = await stat(path.join(dir, assetName)).catch(() => null);
+  const paths = modelPaths(dir, assetName);
+  const model = await stat(paths.model).catch(() => null);
   if (!model?.isFile()) throw new Error(`Unknown asset ${assetName}`);
   if (bytes.byteLength === 0 || bytes.byteLength > MAX_THUMBNAIL_BYTES) throw new Error("Thumbnail must be 1 byte–5 MB");
 
@@ -268,9 +289,7 @@ export async function saveThumbnail(dir: string, assetName: string, bytes: Uint8
   const isPng = head.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
   if (!isWebp && !isPng) throw new Error("Thumbnail must be a WebP or PNG image");
 
-  const thumbDir = path.join(dir, THUMBNAIL_DIR);
-  await mkdir(thumbDir, { recursive: true });
-  const target = path.join(thumbDir, thumbnailFileName(assetName));
+  const target = paths.thumbnail;
   const temp = `${target}.part`;
   await writeFile(temp, bytes);
   await rename(temp, target);

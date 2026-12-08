@@ -5,7 +5,15 @@ import { useSearchParams } from "next/navigation";
 import { toast } from "sonner";
 import { AssetGallery } from "./asset-gallery";
 import { DropOverlay, EmptyState } from "./empty-state";
-import { galleryHref, pageCountFor, parsePage, rememberGalleryHref } from "./gallery-location";
+import {
+  DEFAULT_PAGE_SIZE,
+  galleryHref,
+  pageCountFor,
+  parsePage,
+  rememberGalleryHref,
+  setPageSize,
+  usePageSize,
+} from "./gallery-location";
 import { useAssets } from "./use-assets";
 import { useDeleteAsset } from "./use-delete-asset";
 import { useFileDrop } from "./use-file-drop";
@@ -19,11 +27,12 @@ const SCROLL_KEY = "glb-viewer:gallery-scroll";
  */
 export function GalleryPage() {
   const { items, loading, saveOrder } = useAssets();
+  const pageSize = usePageSize();
 
   const searchParams = useSearchParams();
   const requested = parsePage(searchParams.get("page"));
   // Until the list arrives there is nothing to clamp against.
-  const page = loading ? requested : Math.min(requested, pageCountFor(items.length));
+  const page = loading ? requested : Math.min(requested, pageCountFor(items.length, pageSize));
 
   // Paging only re-slices the loaded list: update the URL without a route navigation.
   // useSearchParams catches up in a transition, so scroll once the new page has rendered.
@@ -32,11 +41,18 @@ export function GalleryPage() {
     scrollToTop.current = true;
     window.history.pushState(null, "", galleryHref(next));
   };
+  // A new page size keeps the first card of the current page on screen.
+  const changePageSize = (size: number) => {
+    const firstIndex = (page - 1) * pageSize;
+    setPageSize(size);
+    scrollToTop.current = true;
+    window.history.replaceState(null, "", galleryHref(Math.floor(firstIndex / size) + 1));
+  };
   useEffect(() => {
     if (!scrollToTop.current) return;
     scrollToTop.current = false;
     window.scrollTo({ top: 0, behavior: "instant" });
-  }, [page]);
+  }, [page, pageSize]);
 
   // Canonical URL (page past the end → last page, ?page=1 or junk → /), remembered for Close.
   useEffect(() => {
@@ -82,6 +98,8 @@ export function GalleryPage() {
           loading={loading}
           page={page}
           onPageChange={goToPage}
+          pageSize={pageSize}
+          onPageSizeChange={changePageSize}
           // data.json can only be written by the dev server (public/ is read-only once deployed).
           onSaveOrder={process.env.NODE_ENV !== "production" ? saveOrder : undefined}
           onDelete={process.env.NODE_ENV !== "production" ? (name) => void deleteAsset(name) : undefined}
@@ -102,7 +120,7 @@ export function GalleryPage() {
 export function GalleryFallback() {
   return (
     <main className="relative flex flex-1 flex-col">
-      <AssetGallery items={[]} loading page={1} onPageChange={() => {}} />
+      <AssetGallery items={[]} loading page={1} onPageChange={() => {}} pageSize={DEFAULT_PAGE_SIZE} />
     </main>
   );
 }

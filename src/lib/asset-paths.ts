@@ -1,18 +1,31 @@
 /**
- * URL/file-name conventions for public/assets, shared by server and browser code.
- * No Node imports here so client components can use it.
+ * Layout of the model library, shared by server and browser code (no Node imports, so client
+ * components can use it). One folder per model, named by its id (file name without .glb):
+ *
+ *   public/assets/models/data.json                  gallery order (see asset-manifest.ts)
+ *   public/assets/models/<id>/<id>.glb              the model
+ *   public/assets/models/<id>/thumb.webp            its gallery thumbnail
+ *   public/assets/models/<id>/animations/<name>.glb its motion library (see animation-library.ts)
  */
 
-/** Thumbnails live next to the models: public/assets/thumbs/<model>.glb.webp */
-export const THUMBNAIL_DIR = "thumbs";
+/** The library folder, relative to public/ (also its URL path). */
+export const MODELS_PATH = "assets/models";
+export const THUMBNAIL_FILE = "thumb.webp";
+export const ANIMATIONS_FOLDER = "animations";
 
-export const thumbnailFileName = (assetName: string) => `${assetName}.webp`;
+const folderUrl = (id: string) => `/${MODELS_PATH}/${encodeURIComponent(id)}`;
 
-export const assetUrl = (assetName: string) => `/assets/${encodeURIComponent(assetName)}`;
+export const assetUrl = (assetName: string) => `${folderUrl(assetId(assetName))}/${encodeURIComponent(assetName)}`;
 
 /** `version` (thumbnail mtime) busts the browser cache when a thumbnail is re-rendered. */
 export const thumbnailUrl = (assetName: string, version: number) =>
-  `/assets/${THUMBNAIL_DIR}/${encodeURIComponent(thumbnailFileName(assetName))}?v=${version}`;
+  `${folderUrl(assetId(assetName))}/${THUMBNAIL_FILE}?v=${version}`;
+
+/** URL of a model's animations folder. */
+export const animationsUrl = (id: string) => `${folderUrl(id)}/${ANIMATIONS_FOLDER}`;
+
+/** Where a model's files are, for messages: `public/assets/models/<id>`. */
+export const modelFolderLabel = (id: string) => `public/${MODELS_PATH}/${id}`;
 
 /**
  * Which horizontal axis a model faces, used for the default camera / thumbnail view.

@@ -17,7 +17,7 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "GLB Viewer",
+  title: "Studio 3DR",
   description: "Preview GLB 3D models directly in your browser",
 };
 

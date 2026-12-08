@@ -15,7 +15,7 @@ export type AssetItem = GlbAsset & {
 };
 
 /**
- * The public/assets model list, plus a background queue that renders a thumbnail for every
+ * The public/assets/models model list, plus a background queue that renders a thumbnail for every
  * model that lacks one — one at a time, since each render loads a full ~20 MB model.
  * Thumbnails are saved to disk in development; where saving isn't possible (production)
  * they are kept in memory for the session instead.
@@ -29,7 +29,7 @@ export function useAssets() {
   const [queueTick, setQueueTick] = useState(0);
   const busy = useRef(false);
 
-  /** Persist a new gallery order to public/assets/data.json (development only). */
+  /** Persist a new gallery order to public/assets/models/data.json (development only). */
   const saveOrder = useCallback(async (order: string[]) => {
     const res = await fetch("/api/assets", {
       method: "PUT",

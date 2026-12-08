@@ -41,11 +41,10 @@ yarn-error.log*
 next-env.d.ts
 
 # downloaded 3D models (large binaries, kept local)
-/public/assets/*.glb
-/public/assets/*.part
-/public/assets/thumbs/
-/public/animations/**/*.glb
-/public/animations/**/*.part
+/public/assets/models/*/*.glb
+/public/assets/models/*/*.part
+/public/assets/models/*/thumb.webp*
+/public/assets/models/*/animations/
 
 # deleted models (restorable from the viewer; empty by hand)
 /.trash/

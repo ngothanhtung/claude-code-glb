@@ -17,6 +17,8 @@ import { createClayMatcap } from "./clay-matcap";
 import { findRig } from "./tripo-rig";
 import { captureRigRest, libraryKey, retargetMotion, type LibraryMotion } from "./motion-library";
 import type { ModelStats, ViewerSettings } from "./types";
+import type { SceneHandle } from "./auto-rig/auto-rig-card";
+import { RigMarkers, type RigMarkersProps } from "./auto-rig/rig-markers";
 
 type ModelSceneProps = {
   url: string;
@@ -27,15 +29,25 @@ type ModelSceneProps = {
   settings: ViewerSettings;
   /** Clip name from the file, or `library:<id>` for one from the character's motion library. */
   activeAnimation: string | null;
+  /** Library layers (`library:<id>`, bone-chain motions) playing on top of the active animation. */
+  layers: string[];
   playing: boolean;
   /** Draw the rig's bones over the model. */
   showSkeleton: boolean;
   /** Motion-library clips for this model (null while loading), retargeted onto its rig. */
   library: LibraryMotion[] | null;
   resetSignal: number;
+  /** Bumped when a skeleton was added to / removed from the loaded scene (auto-rig preview). */
+  rigVersion: number;
+  /** Auto-rig joint markers to show and drag, if placing them. */
+  rigMarkers: Omit<RigMarkersProps, "model"> | null;
+  /** Editing tools drawn in the model's root space (bone chains, pose handles). */
+  tools?: (model: THREE.Object3D) => ReactNode;
   onLoaded: (stats: ModelStats) => void;
   onError: (error: Error) => void;
   onCaptureReady: (capture: () => string) => void;
+  /** The loaded glTF scene and its parser (for the auto-rig). */
+  onSceneReady: (handle: SceneHandle) => void;
 };
 
 /** Where the camera should look and how big the model is, in normalized scene units. */
@@ -47,13 +59,18 @@ export default function ModelScene({
   hasBackground,
   settings,
   activeAnimation,
+  layers,
   playing,
   showSkeleton,
   library,
   resetSignal,
+  rigVersion,
+  rigMarkers,
+  tools,
   onLoaded,
   onError,
   onCaptureReady,
+  onSceneReady,
 }: ModelSceneProps) {
   const [frame, setFrame] = useState<Frame | null>(null);
   const rotation = THREE.MathUtils.degToRad(settings.envRotation);
@@ -84,11 +101,16 @@ export default function ModelScene({
             url={url}
             clay={settings.clay}
             activeAnimation={activeAnimation}
+            layers={layers}
             playing={playing}
             showSkeleton={showSkeleton}
             library={library}
+            rigVersion={rigVersion}
+            rigMarkers={rigMarkers}
+            tools={tools}
             onLoaded={onLoaded}
             onFrame={setFrame}
+            onSceneReady={onSceneReady}
           />
         </Suspense>
       </ModelErrorBoundary>
@@ -177,29 +199,57 @@ type ModelProps = {
   url: string;
   clay: boolean;
   activeAnimation: string | null;
+  layers: string[];
   playing: boolean;
   showSkeleton: boolean;
   library: LibraryMotion[] | null;
+  rigVersion: number;
+  rigMarkers: Omit<RigMarkersProps, "model"> | null;
+  tools?: (model: THREE.Object3D) => ReactNode;
   onLoaded: (stats: ModelStats) => void;
   onFrame: (frame: Frame) => void;
+  onSceneReady: (handle: SceneHandle) => void;
 };
 
 /** Every model is scaled to ~2 units, stood on the floor (y = 0) and centered on its pivot. */
 const NORMALIZED_SIZE = 2;
 
-function NormalizedModel({ url, clay, activeAnimation, playing, showSkeleton, library, onLoaded, onFrame }: ModelProps) {
-  const { scene, animations } = useGLTF(url);
-  // Clips in the file, plus the character's motion library (public/animations/<id>), which
+function NormalizedModel({
+  url,
+  clay,
+  activeAnimation,
+  layers,
+  playing,
+  showSkeleton,
+  library,
+  rigVersion,
+  rigMarkers,
+  tools,
+  onLoaded,
+  onFrame,
+  onSceneReady,
+}: ModelProps) {
+  const { scene, animations, parser } = useGLTF(url);
+  useEffect(() => onSceneReady({ scene, parser }), [scene, parser, onSceneReady]);
+  // Clips in the file, plus the character's motion library (<model folder>/animations), which
   // arrives asynchronously; the rest pose it's mapped onto is captured now, on the first
   // render, while the model is still unposed.
-  const rigRest = useMemo(() => captureRigRest(scene), [scene]);
+  // The auto-rig adds / removes a skeleton by mutating the scene in place; rigVersion marks that.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const rigRest = useMemo(() => captureRigRest(scene), [scene, rigVersion]);
   // Selection key (`library:walk`) → current clip name (which also carries the file version).
+  // Layers (bone-chain motions) play as recorded, on the bones of the same names.
   const libraryClips = useMemo(
     () =>
-      library && rigRest
-        ? library.map((motion) => ({ key: libraryKey(motion.id), clip: retargetMotion(motion, rigRest) }))
-        : [],
-    [library, rigRest],
+      (library ?? []).flatMap((motion) => {
+        const key = libraryKey(motion.id);
+        if (motion.rest) return rigRest ? [{ key, clip: retargetMotion(motion, rigRest) }] : [];
+        const clip = motion.clip.clone();
+        clip.name = `${key}#${motion.version}`;
+        return [{ key, clip }];
+      }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- rigVersion: see rigRest
+    [library, rigRest, rigVersion],
   );
   const clips = useMemo(
     () => [...animations, ...libraryClips.map((l) => l.clip)],
@@ -227,7 +277,8 @@ function NormalizedModel({ url, clay, activeAnimation, playing, showSkeleton, li
     });
   }, [scene, maxAnisotropy]);
 
-  const stats = useMemo(() => computeStats(scene, animations), [scene, animations]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- see rigRest
+  const stats = useMemo(() => computeStats(scene, animations), [scene, animations, rigVersion]);
   const layout = useMemo(() => computeLayout(scene), [scene]);
 
   useEffect(() => {
@@ -277,11 +328,18 @@ function NormalizedModel({ url, clay, activeAnimation, playing, showSkeleton, li
     });
   }, [scene, clay, clayMaterial]);
 
+  // The active animation plus any layers; everything else stopped. Switching layers leaves a
+  // running animation alone (and the reverse).
+  const layerKey = layers.join("|");
   useEffect(() => {
-    Object.values(actions).forEach((a) => a?.stop());
-    const clipName = libraryClips.find((l) => l.key === activeAnimation)?.clip.name ?? activeAnimation;
-    if (clipName) actions[clipName]?.reset().fadeIn(0.2).play();
-  }, [actions, activeAnimation, libraryClips]);
+    const clipName = (key: string) => libraryClips.find((l) => l.key === key)?.clip.name ?? key;
+    const wanted = new Set([...(activeAnimation ? [clipName(activeAnimation)] : []), ...layerKey.split("|").filter(Boolean).map(clipName)]);
+    for (const [name, action] of Object.entries(actions)) {
+      if (!action) continue;
+      if (!wanted.has(name)) action.stop();
+      else if (!action.isRunning()) action.reset().fadeIn(0.2).play();
+    }
+  }, [actions, activeAnimation, layerKey, libraryClips]);
 
   useEffect(() => {
     // AnimationMixer is an imperative three.js object; pausing = zero time scale.
@@ -294,9 +352,11 @@ function NormalizedModel({ url, clay, activeAnimation, playing, showSkeleton, li
       <group scale={layout.scale}>
         <group position={layout.offset}>
           <primitive object={scene} />
+          {rigMarkers && <RigMarkers {...rigMarkers} model={scene} />}
+          {tools?.(scene)}
         </group>
       </group>
-      {showSkeleton && stats.bones > 0 && <SkeletonOverlay root={scene} />}
+      {showSkeleton && stats.bones > 0 && <SkeletonOverlay key={rigVersion} root={scene} />}
     </>
   );
 }

@@ -34,10 +34,10 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { toast } from "sonner";
-import { AnimationImportForm } from "./animation-import-form";
+import { AnimationCopyForm, AnimationImportForm } from "./animation-import-form";
 import { useGalleryHref } from "./gallery-location";
 import { useDeleteAsset } from "./use-delete-asset";
-import { libraryKey, useMotionLibrary } from "./motion-library";
+import { isLayer, libraryKey, useMotionLibrary } from "./motion-library";
 import {
   Select,
   SelectContent,
@@ -57,17 +57,29 @@ import { Separator } from "@/components/ui/separator";
 import { Slider } from "@/components/ui/slider";
 import { Switch } from "@/components/ui/switch";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { assetId, modelFrontAxis } from "@/lib/asset-paths";
+import { assetId, modelFolderLabel, modelFrontAxis } from "@/lib/asset-paths";
 import { formatBytes, formatDate } from "@/lib/format";
 import { LIGHTING, LIGHTING_GROUPS, LIGHTING_IDS, type LightingId } from "./lighting";
 import { presetBackground, setBackground, useBackground, type Background } from "./viewer-stores";
 import { useBackgroundPresets } from "./background-presets";
+import { AutoRigCard, useAutoRig, type SceneHandle } from "./auto-rig/auto-rig-card";
+import { BoneChainsCard, useBoneChains } from "./bone-chains/bone-chains-card";
+import { ChainEditor } from "./bone-chains/chain-editor";
+import { RecordMotionCard, TakePlayer, useMotionRecorder } from "./bone-chains/motion-recorder";
+import { PoseHandles } from "./bone-chains/pose-handles";
 import { DEFAULT_SETTINGS, type ModelStats, type ViewerSettings } from "./types";
 import { useViewerSettings } from "./use-viewer-settings";
 
 const ModelScene = dynamic(() => import("./model-scene"), { ssr: false });
 
-/** What the viewer shows: a library asset (public/assets) or a local file (blob URL). */
+/**
+ * Rig-making tools (Auto rig, Bone chains, Record chain motion) — paused for now. They write
+ * into public/, so they only ever show in development; set to true to bring them back.
+ * Recorded layers already in the library still play.
+ */
+const RIGGING_TOOLS: boolean = false;
+
+/** What the viewer shows: a library asset (public/assets/models) or a local file (blob URL). */
 export type ViewerModel = {
   name: string;
   size: number;
@@ -103,9 +115,64 @@ export default function ModelViewer({ model, onDropModel }: ModelViewerProps) {
   const characterId = model.source === "asset" ? assetId(model.name) : null;
   const [libraryVersion, setLibraryVersion] = useState(0);
   const tripoRig = stats?.tripoRig ?? false;
-  const library = useMotionLibrary(tripoRig ? characterId : null, libraryVersion);
-  const motions = library ?? [];
   const [resetSignal, setResetSignal] = useState(0);
+
+  // Auto-rig: build a skeleton for an unrigged library model, previewed on the loaded scene.
+  const sceneRef = useRef<SceneHandle | null>(null);
+  const [scene, setScene] = useState<SceneHandle["scene"] | null>(null);
+  const handleSceneReady = useCallback((handle: SceneHandle) => {
+    sceneRef.current = handle;
+    setScene(handle.scene);
+  }, []);
+  const [rigVersion, setRigVersion] = useState(0);
+  // Library layers (recorded bone-chain motions) playing on top of the active animation.
+  const [layers, setLayers] = useState<string[]>([]);
+  const onRigChanged = () => {
+    setActiveAnimation(null);
+    setLayers([]);
+    setRigVersion((v) => v + 1);
+  };
+  const rig = useAutoRig({
+    sceneRef,
+    front: modelFrontAxis(model.name),
+    modelId: characterId,
+    onRigChanged,
+    onStart: () => setResetSignal((v) => v + 1),
+  });
+  const rigging = rig.phase !== "idle";
+
+  // Bone chains: extra bones for cloth / hair, and their motion recorded by hand.
+  const chains = useBoneChains({
+    sceneRef,
+    front: modelFrontAxis(model.name),
+    modelId: characterId,
+    onRigChanged,
+    onStart: () => {
+      setActiveAnimation(null);
+      setLayers([]);
+    },
+  });
+  const editingChains = chains.phase !== "idle";
+  const recorder = useMotionRecorder({
+    scene,
+    rigVersion,
+    modelId: characterId,
+    onStart: () => setLayers([]),
+    onSaved: (name) => {
+      setLibraryVersion((v) => v + 1);
+      setLayers([libraryKey(name)]);
+      setPlaying(true);
+    },
+  });
+  const recording = recorder.phase !== "idle";
+
+  // While previewing an auto-rig, its animations come from the character picked for it.
+  const library = useMotionLibrary(
+    rig.previewAnimationsFrom ?? (stats && stats.bones > 0 ? characterId : null),
+    libraryVersion,
+  );
+  const motions = (library ?? []).filter((m) => !isLayer(m));
+  const layerMotions = (library ?? []).filter(isLayer);
   const [fullscreen, setFullscreen] = useState(false);
   const background = useBackground();
 
@@ -226,13 +293,25 @@ export default function ModelViewer({ model, onDropModel }: ModelViewerProps) {
               hasBackground={hasBackground}
               settings={settings}
               activeAnimation={activeAnimation}
+              layers={layers}
               playing={playing}
               showSkeleton={showSkeleton}
               library={library}
               resetSignal={resetSignal}
+              rigVersion={rigVersion}
+              rigMarkers={rig.sceneMarkers}
+              tools={(model) => (
+                <>
+                  {chains.editor && <ChainEditor {...chains.editor} model={model} />}
+                  {chains.handles && <PoseHandles {...chains.handles} model={model} />}
+                  {recorder.handles && <PoseHandles {...recorder.handles} model={model} />}
+                  {recorder.playback && <TakePlayer clip={recorder.playback} model={model} />}
+                </>
+              )}
               onLoaded={handleLoaded}
               onError={handleError}
               onCaptureReady={handleCaptureReady}
+              onSceneReady={handleSceneReady}
             />
 
             {error && (
@@ -332,7 +411,7 @@ export default function ModelViewer({ model, onDropModel }: ModelViewerProps) {
                         <Separator />
                         <InfoRow
                           label="Source"
-                          value={model.source === "asset" ? "public/assets" : "Local file (not uploaded)"}
+                          value={model.source === "asset" ? modelFolderLabel(assetId(model.name)) : "Local file (not uploaded)"}
                         />
                         {model.added && <InfoRow label="Added" value={formatDate(model.added)} />}
                         {stats ? (
@@ -476,6 +555,19 @@ export default function ModelViewer({ model, onDropModel }: ModelViewerProps) {
 
               <BackgroundCard background={background} onUpload={() => bgInputRef.current?.click()} />
 
+              {/* Writing the rigged copy into public/ is a dev-server feature. */}
+              {RIGGING_TOOLS && process.env.NODE_ENV !== "production" && characterId && stats && (stats.bones === 0 || rigging) && !editingChains && (
+                <AutoRigCard rig={rig} />
+              )}
+
+              {RIGGING_TOOLS && process.env.NODE_ENV !== "production" && characterId && stats && !rigging && !recording && (
+                <BoneChainsCard tool={chains} />
+              )}
+
+              {RIGGING_TOOLS && process.env.NODE_ENV !== "production" && characterId && recorder.available && !rigging && !editingChains && (
+                <RecordMotionCard tool={recorder} />
+              )}
+
               {stats && (stats.animations.length > 0 || stats.bones > 0) && (
                 <Card size="sm">
                   <CardHeader>
@@ -485,7 +577,7 @@ export default function ModelViewer({ model, onDropModel }: ModelViewerProps) {
                         variant="outline"
                         size="icon-sm"
                         onClick={() => setPlaying((p) => !p)}
-                        disabled={!activeAnimation}
+                        disabled={!activeAnimation && layers.length === 0}
                         aria-label={playing ? "Pause" : "Play"}
                       >
                         {playing ? <Pause /> : <Play />}
@@ -502,7 +594,13 @@ export default function ModelViewer({ model, onDropModel }: ModelViewerProps) {
                       />
                     )}
 
-                    {motions.length > 0 && (
+                    {editingChains && (
+                      <p className="text-xs text-muted-foreground">
+                        Animations are off while bone chains are edited (they are built on the rest pose).
+                      </p>
+                    )}
+
+                    {!editingChains && motions.length > 0 && (
                       <div className="grid grid-cols-2 gap-2">
                         {motions.map((motion) => {
                           const id = libraryKey(motion.id);
@@ -516,7 +614,7 @@ export default function ModelViewer({ model, onDropModel }: ModelViewerProps) {
                                 setPlaying(true);
                               }}
                               aria-pressed={active}
-                              title={`public/animations/${characterId}/${motion.id}.glb`}
+                              title={`${modelFolderLabel(characterId!)}/animations/${motion.id}.glb`}
                               className="group/motion relative flex aspect-[4/3] flex-col items-center justify-center gap-2 rounded-lg bg-black/40 ring-1 ring-white/5 transition-[background-color,box-shadow] outline-none hover:bg-black/60 hover:ring-white/15 focus-visible:ring-2 focus-visible:ring-ring aria-pressed:bg-primary/15 aria-pressed:ring-primary/60"
                             >
                               <Icon className="size-6 text-muted-foreground transition-[color,scale] group-hover/motion:scale-110 group-hover/motion:text-foreground group-aria-pressed/motion:text-primary" />
@@ -528,7 +626,28 @@ export default function ModelViewer({ model, onDropModel }: ModelViewerProps) {
                     )}
 
 
-                    {stats.animations.length > 0 && (
+                    {!editingChains && layerMotions.length > 0 && (
+                      <div className="space-y-1.5">
+                        <p className="text-xs text-muted-foreground">Layers — play on top</p>
+                        {layerMotions.map((motion) => {
+                          const id = libraryKey(motion.id);
+                          return (
+                            <SwitchRow
+                              key={id}
+                              icon={<Wind className="size-4" />}
+                              label={motion.label}
+                              checked={layers.includes(id)}
+                              onChange={(on) => {
+                                setLayers((list) => (on ? [...list, id] : list.filter((k) => k !== id)));
+                                setPlaying(true);
+                              }}
+                            />
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    {!editingChains && stats.animations.length > 0 && (
                       <div className="space-y-1">
                         {motions.length > 0 && (
                           <p className="px-2 pt-1 text-xs text-muted-foreground">In this file</p>
@@ -560,25 +679,35 @@ export default function ModelViewer({ model, onDropModel }: ModelViewerProps) {
                     )}
                     {tripoRig && !characterId && stats.animations.length === 0 && (
                       <p className="text-xs text-muted-foreground">
-                        Animations can be added to models in the library (public/assets).
+                        Animations can be added to models in the library (public/assets/models).
                       </p>
                     )}
-                    {stats.bones > 0 && !tripoRig && stats.animations.length === 0 && (
+                    {stats.bones > 0 && !tripoRig && stats.animations.length === 0 && layerMotions.length === 0 && !recorder.available && (
                       <p className="text-xs text-muted-foreground">
                         Rigged, but not with a Tripo skeleton — Tripo animations can&apos;t be mapped onto it.
                       </p>
                     )}
 
                     {/* Writing into public/ is a dev-server feature, like model downloads. */}
-                    {tripoRig && characterId && process.env.NODE_ENV !== "production" && (
-                      <AnimationImportForm
-                        modelId={characterId}
-                        onAdded={(name) => {
-                          setLibraryVersion((v) => v + 1);
-                          setActiveAnimation(libraryKey(name));
-                          setPlaying(true);
-                        }}
-                      />
+                    {tripoRig && characterId && !rigging && !editingChains && process.env.NODE_ENV !== "production" && (
+                      <>
+                        <AnimationCopyForm
+                          modelId={characterId}
+                          onCopied={(names) => {
+                            setLibraryVersion((v) => v + 1);
+                            setActiveAnimation(libraryKey(names[0]));
+                            setPlaying(true);
+                          }}
+                        />
+                        <AnimationImportForm
+                          modelId={characterId}
+                          onAdded={(name) => {
+                            setLibraryVersion((v) => v + 1);
+                            setActiveAnimation(libraryKey(name));
+                            setPlaying(true);
+                          }}
+                        />
+                      </>
                     )}
                   </CardContent>
                 </Card>

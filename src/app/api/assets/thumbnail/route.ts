@@ -1,8 +1,5 @@
-import path from "node:path";
 import { NextResponse } from "next/server";
-import { saveThumbnail } from "@/lib/glb-assets";
-
-const ASSETS_DIR = path.join(process.cwd(), "public", "assets");
+import { MODELS_DIR, saveThumbnail } from "@/lib/glb-assets";
 
 /**
  * Save a browser-rendered thumbnail: POST /api/assets/thumbnail?name=<model.glb>, body = WebP/PNG bytes.
@@ -18,7 +15,7 @@ export async function POST(request: Request) {
 
   try {
     const bytes = new Uint8Array(await request.arrayBuffer());
-    const version = await saveThumbnail(ASSETS_DIR, name, bytes);
+    const version = await saveThumbnail(MODELS_DIR, name, bytes);
     return NextResponse.json({ name, thumbnailVersion: version });
   } catch (error) {
     return NextResponse.json({ error: (error as Error).message }, { status: 400 });
