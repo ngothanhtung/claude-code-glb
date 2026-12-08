@@ -34,9 +34,11 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { toast } from "sonner";
-import { AnimationCopyForm, AnimationImportForm } from "./animation-import-form";
+import { AnimationImportForm } from "./animation-import-form";
 import { useGalleryHref } from "./gallery-location";
 import { useDeleteAsset } from "./use-delete-asset";
+import { useRemoveMotion } from "./use-remove-motion";
+import { ConfirmDelete } from "./confirm-delete";
 import { isLayer, libraryKey, useMotionLibrary } from "./motion-library";
 import {
   Select,
@@ -172,6 +174,8 @@ export default function ModelViewer({ model, onDropModel }: ModelViewerProps) {
     libraryVersion,
   );
   const motions = (library ?? []).filter((m) => !isLayer(m));
+  const reloadLibrary = useCallback(() => setLibraryVersion((v) => v + 1), []);
+  const removeMotion = useRemoveMotion(characterId, reloadLibrary);
   const layerMotions = (library ?? []).filter(isLayer);
   const [fullscreen, setFullscreen] = useState(false);
   const background = useBackground();
@@ -607,19 +611,45 @@ export default function ModelViewer({ model, onDropModel }: ModelViewerProps) {
                           const active = id === activeAnimation;
                           const Icon = MOTION_ICONS[motion.id] ?? PersonStanding;
                           return (
-                            <button
-                              key={id}
-                              onClick={() => {
-                                setActiveAnimation(active ? null : id);
-                                setPlaying(true);
-                              }}
-                              aria-pressed={active}
-                              title={`${modelFolderLabel(characterId!)}/animations/${motion.id}.glb`}
-                              className="group/motion relative flex aspect-[4/3] flex-col items-center justify-center gap-2 rounded-lg bg-black/40 ring-1 ring-white/5 transition-[background-color,box-shadow] outline-none hover:bg-black/60 hover:ring-white/15 focus-visible:ring-2 focus-visible:ring-ring aria-pressed:bg-primary/15 aria-pressed:ring-primary/60"
-                            >
-                              <Icon className="size-6 text-muted-foreground transition-[color,scale] group-hover/motion:scale-110 group-hover/motion:text-foreground group-aria-pressed/motion:text-primary" />
-                              <span className="text-xs font-medium">{motion.label}</span>
-                            </button>
+                            <div key={id} className="group/tile relative">
+                              <button
+                                onClick={() => {
+                                  setActiveAnimation(active ? null : id);
+                                  setPlaying(true);
+                                }}
+                                aria-pressed={active}
+                                title={`${modelFolderLabel(characterId!)}/animations/${motion.file}.glb`}
+                                className="group/motion relative flex aspect-[4/3] w-full flex-col items-center justify-center gap-2 rounded-lg bg-black/40 ring-1 ring-white/5 transition-[background-color,box-shadow] outline-none hover:bg-black/60 hover:ring-white/15 focus-visible:ring-2 focus-visible:ring-ring aria-pressed:bg-primary/15 aria-pressed:ring-primary/60"
+                              >
+                                <Icon className="size-6 text-muted-foreground transition-[color,scale] group-hover/motion:scale-110 group-hover/motion:text-foreground group-aria-pressed/motion:text-primary" />
+                                <span className="text-xs font-medium">{motion.label}</span>
+                              </button>
+                              {/* Removing writes into public/: dev server only. */}
+                              {process.env.NODE_ENV !== "production" && (
+                                <ConfirmDelete
+                                  title={`Remove "${motion.label}"?`}
+                                  description={
+                                    <>
+                                      It is removed from this character (<span className="font-mono text-xs">{motion.file}.glb</span>{" "}
+                                      moves to .trash/). You can undo right after.
+                                    </>
+                                  }
+                                  confirmLabel="Remove"
+                                  onConfirm={() => void removeMotion(motion).then((ok) => ok && active && setActiveAnimation(null))}
+                                  render={
+                                    <Button
+                                      variant="ghost"
+                                      size="icon-xs"
+                                      className="absolute top-1.5 right-1.5 text-muted-foreground opacity-0 transition-opacity group-hover/tile:opacity-100 hover:text-destructive focus-visible:opacity-100 data-popup-open:opacity-100"
+                                      aria-label={`Remove ${motion.label}`}
+                                      title={`Remove ${motion.label}`}
+                                    />
+                                  }
+                                >
+                                  <Trash2 />
+                                </ConfirmDelete>
+                              )}
+                            </div>
                           );
                         })}
                       </div>
@@ -690,24 +720,14 @@ export default function ModelViewer({ model, onDropModel }: ModelViewerProps) {
 
                     {/* Writing into public/ is a dev-server feature, like model downloads. */}
                     {tripoRig && characterId && !rigging && !editingChains && process.env.NODE_ENV !== "production" && (
-                      <>
-                        <AnimationCopyForm
-                          modelId={characterId}
-                          onCopied={(names) => {
-                            setLibraryVersion((v) => v + 1);
-                            setActiveAnimation(libraryKey(names[0]));
-                            setPlaying(true);
-                          }}
-                        />
-                        <AnimationImportForm
-                          modelId={characterId}
-                          onAdded={(name) => {
-                            setLibraryVersion((v) => v + 1);
-                            setActiveAnimation(libraryKey(name));
-                            setPlaying(true);
-                          }}
-                        />
-                      </>
+                      <AnimationImportForm
+                        modelId={characterId}
+                        onAdded={(name) => {
+                          setLibraryVersion((v) => v + 1);
+                          setActiveAnimation(libraryKey(name));
+                          setPlaying(true);
+                        }}
+                      />
                     )}
                   </CardContent>
                 </Card>
@@ -720,46 +740,36 @@ export default function ModelViewer({ model, onDropModel }: ModelViewerProps) {
 }
 
 /**
- * Delete this model (with its thumbnail and animations; Undo in the toast), then go back to
- * the gallery page it was opened from. The first click arms the button, the second deletes.
+ * Delete this model (with its thumbnail and animations; Undo in the toast) after confirming,
+ * then go back to the gallery page it was opened from.
  */
 function DeleteModelButton({ name }: { name: string }) {
   const router = useRouter();
   const galleryHref = useGalleryHref();
   const deleteAsset = useDeleteAsset();
-  const [armed, setArmed] = useState(false);
   const [deleting, setDeleting] = useState(false);
 
-  useEffect(() => {
-    if (!armed) return;
-    const timer = setTimeout(() => setArmed(false), 3000);
-    return () => clearTimeout(timer);
-  }, [armed]);
-
-  const onClick = async () => {
-    if (!armed) {
-      setArmed(true);
-      return;
-    }
+  const remove = async () => {
     setDeleting(true);
     if (await deleteAsset(name)) router.push(galleryHref);
     else setDeleting(false);
-    setArmed(false);
   };
 
   return (
-    <Button
-      variant={armed ? "destructive" : "ghost"}
-      size="sm"
-      className="w-full text-muted-foreground data-armed:text-white"
-      data-armed={armed || undefined}
-      onClick={onClick}
-      onBlur={() => setArmed(false)}
-      disabled={deleting}
+    <ConfirmDelete
+      title="Delete this model?"
+      description={
+        <>
+          <span className="font-mono text-xs">{name}</span> moves to .trash/ with its thumbnail and animations. You
+          can undo right after.
+        </>
+      }
+      onConfirm={() => void remove()}
+      render={<Button variant="ghost" size="sm" className="w-full text-muted-foreground" disabled={deleting} />}
     >
       {deleting ? <Loader2 className="animate-spin" /> : <Trash2 />}
-      {armed ? "Click again to delete" : "Delete model"}
-    </Button>
+      Delete model
+    </ConfirmDelete>
   );
 }
 

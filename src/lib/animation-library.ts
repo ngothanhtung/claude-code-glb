@@ -11,11 +11,12 @@
 
 import { randomUUID } from "node:crypto";
 import { createWriteStream } from "node:fs";
-import { copyFile, mkdir, open, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, open, readdir, readFile, rename, rm, rmdir, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { animationsUrl, assetNameFromId, modelFolderLabel } from "./asset-paths";
+import { TRASH_DIR } from "./asset-trash";
 import { inspectGlb, MODELS_DIR, modelPaths } from "./glb-assets";
 
 /** Animation clips are small; anything bigger is almost certainly a full model. */
@@ -224,6 +225,39 @@ export async function saveAnimationFile(opts: {
     throw error;
   }
   return { name, replaced: existed };
+}
+
+/**
+ * Remove one animation from a character, reversibly: the file moves to
+ * `.trash/anim-<time>-<model>-<name>/` (with a note of where it came from) → restoreAnimation.
+ */
+export async function trashAnimation(modelId: string, rawName: string): Promise<{ trashId: string; name: string }> {
+  const name = normalizeAnimationName(rawName);
+  if (!name || name !== rawName) throw new Error("Invalid animation name");
+  const file = path.join(await characterDir(modelId), `${name}.glb`);
+  if (!(await stat(file).catch(() => null))?.isFile()) throw new Error(`This character has no animation "${name}"`);
+
+  const trashId = `anim-${Date.now()}-${modelId}-${name}`;
+  const dir = path.join(TRASH_DIR, trashId);
+  await mkdir(dir, { recursive: true });
+  await writeFile(path.join(dir, "meta.json"), `${JSON.stringify({ model: modelId, name, deletedAt: new Date().toISOString() }, null, 2)}\n`);
+  await rename(file, path.join(dir, `${name}.glb`));
+  await rmdir(path.dirname(file)).catch(() => {}); // the animations folder, once empty
+  return { trashId, name };
+}
+
+/** Put a removed animation back. Fails if the character has one of that name again. */
+export async function restoreAnimation(trashId: string): Promise<{ model: string; name: string }> {
+  if (!/^anim-\d+-[A-Za-z0-9._-]+$/.test(trashId)) throw new Error("Invalid trash id");
+  const dir = path.join(TRASH_DIR, trashId);
+  const meta = JSON.parse(await readFile(path.join(dir, "meta.json"), "utf8").catch(() => "null")) as { model: string; name: string } | null;
+  if (!meta) throw new Error("Nothing to restore (already restored or emptied)");
+  const target = path.join(await characterDir(meta.model), `${meta.name}.glb`);
+  if (await stat(target).catch(() => null)) throw new AnimationExistsError(meta.name);
+  await mkdir(path.dirname(target), { recursive: true });
+  await rename(path.join(dir, `${meta.name}.glb`), target);
+  await rm(dir, { recursive: true, force: true });
+  return meta;
 }
 
 /** Whether the GLB's skin joints include the Hip bone every Tripo rig has. */

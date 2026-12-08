@@ -10,6 +10,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Slider } from "@/components/ui/slider";
 import { Switch } from "@/components/ui/switch";
 import { modelFolderLabel, modelHref, type FrontAxis } from "@/lib/asset-paths";
+import { ConfirmDelete } from "../confirm-delete";
 import { notifyAssetsChanged } from "../viewer-stores";
 import type { SceneHandle } from "../auto-rig/auto-rig-card";
 import { bodyAxes } from "../auto-rig/rig-template";
@@ -276,9 +277,15 @@ export function BoneChainsCard({ tool }: { tool: BoneChains }) {
                   <span className="font-medium">
                     {chain.name} · {chain.points.length} bones
                   </span>
-                  <Button variant="ghost" size="icon-sm" onClick={() => tool.removeChain(i)} aria-label={`Remove ${chain.name}`}>
+                  <ConfirmDelete
+                    title={`Remove ${chain.name}?`}
+                    description="Its bones come off the model (nothing is saved until you save the model)."
+                    confirmLabel="Remove"
+                    onConfirm={() => tool.removeChain(i)}
+                    render={<Button variant="ghost" size="icon-sm" aria-label={`Remove ${chain.name}`} />}
+                  >
                     <Trash2 />
-                  </Button>
+                  </ConfirmDelete>
                 </div>
                 <div className="space-y-1">
                   <p className="text-[11px] text-muted-foreground">Reach</p>

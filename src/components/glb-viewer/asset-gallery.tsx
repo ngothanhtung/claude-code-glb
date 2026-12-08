@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState, type CSSProperties, type PointerEvent } from "react";
+import { useMemo, useState, type CSSProperties, type PointerEvent } from "react";
 import {
   closestCenter,
   DndContext,
@@ -25,6 +25,7 @@ import { Button } from "@/components/ui/button";
 import { modelHref } from "@/lib/asset-paths";
 import { cn } from "cn";
 import { pageCountFor, useCardSize } from "./gallery-location";
+import { ConfirmDelete } from "./confirm-delete";
 import { GalleryPagination } from "./gallery-pagination";
 import type { AssetItem } from "./use-assets";
 
@@ -323,30 +324,29 @@ function GalleryCard({ item, index, onDelete }: { item: AssetItem; index: number
   );
 }
 
-/** Trash button on a card: the first click arms it ("Delete?"), the second deletes. */
+/** Trash button on a card; deleting asks for confirmation first. */
 function DeleteCardButton({ name, onDelete }: { name: string; onDelete: (name: string) => void }) {
-  const [armed, setArmed] = useState(false);
-  // Disarm on its own after a moment, so a stray click later can't delete.
-  useEffect(() => {
-    if (!armed) return;
-    const timer = setTimeout(() => setArmed(false), 3000);
-    return () => clearTimeout(timer);
-  }, [armed]);
-
   return (
-    <button
-      type="button"
-      onClick={() => (armed ? onDelete(name) : setArmed(true))}
-      onPointerLeave={() => setArmed(false)}
-      onBlur={() => setArmed(false)}
-      aria-label={armed ? `Confirm delete ${name}` : `Delete ${name}`}
-      title={armed ? "Click again to delete" : "Delete model"}
-      data-armed={armed || undefined}
-      className="absolute top-2.5 right-2.5 z-10 flex h-8 min-w-8 items-center justify-center gap-1.5 rounded-full bg-black/55 px-2 text-xs font-medium text-white/80 opacity-0 ring-1 ring-white/15 backdrop-blur transition-[opacity,translate,background-color,color] duration-300 outline-none group-hover:opacity-100 hover:text-white focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring motion-safe:group-hover:-translate-y-1.5 data-armed:bg-destructive data-armed:text-white data-armed:opacity-100"
+    <ConfirmDelete
+      title="Delete this model?"
+      description={
+        <>
+          <span className="font-mono text-xs">{name}</span> moves to .trash/ with its thumbnail and animations. You
+          can undo right after.
+        </>
+      }
+      onConfirm={() => onDelete(name)}
+      render={
+        <button
+          type="button"
+          aria-label={`Delete ${name}`}
+          title="Delete model"
+          className="absolute top-2.5 right-2.5 z-10 flex size-8 items-center justify-center rounded-full bg-black/55 text-white/80 opacity-0 ring-1 ring-white/15 backdrop-blur transition-[opacity,translate,background-color,color] duration-300 outline-none group-hover:opacity-100 hover:bg-destructive hover:text-white focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring motion-safe:group-hover:-translate-y-1.5 data-popup-open:opacity-100"
+        />
+      }
     >
       <Trash2 className="size-3.5" />
-      {armed && <span>Delete?</span>}
-    </button>
+    </ConfirmDelete>
   );
 }
 

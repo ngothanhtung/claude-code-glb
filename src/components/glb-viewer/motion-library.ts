@@ -44,6 +44,8 @@ export type RigRest = {
 export type LibraryMotion = {
   /** The name given when adding it ("walk", "fold_arms"). */
   id: string;
+  /** Its file's name in the character's animations folder (without .glb). */
+  file: string;
   label: string;
   /** File URL incl. its version — part of the mixer clip name, so a replaced file gets a fresh action. */
   version: string;
@@ -156,7 +158,7 @@ export async function fetchMotionLibrary(modelId: string): Promise<LibraryMotion
       const id = slug(i === 0 ? entry.name : `${entry.name}_${clip.name}`);
       if (!id || seen.has(id)) return;
       seen.add(id);
-      motions.push({ id, label: labelFor(id), version: entry.url, clip, source: file.gltf.scene, rest: file.rest });
+      motions.push({ id, file: entry.name, label: labelFor(id), version: entry.url, clip, source: file.gltf.scene, rest: file.rest });
     });
   }
   return motions;

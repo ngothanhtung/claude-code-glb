@@ -1,5 +1,11 @@
 import { connection, NextResponse } from "next/server";
-import { AnimationExistsError, listAllAnimations, listAnimations, saveAnimationFromUrl } from "@/lib/animation-library";
+import {
+  AnimationExistsError,
+  listAllAnimations,
+  listAnimations,
+  saveAnimationFromUrl,
+  trashAnimation,
+} from "@/lib/animation-library";
 
 const DEV = process.env.NODE_ENV !== "production";
 
@@ -52,5 +58,24 @@ export async function POST(request: Request) {
   } catch (error) {
     const status = error instanceof AnimationExistsError ? 409 : 400;
     return NextResponse.json({ error: (error as Error).message, exists: status === 409 }, { status });
+  }
+}
+
+/**
+ * Remove one animation from a character: DELETE ?model=<id>&name=<name> → { trashId, name }.
+ * Reversible (the file moves to .trash/, see POST /api/animations/restore). Development only.
+ */
+export async function DELETE(request: Request) {
+  if (!DEV) {
+    return NextResponse.json({ error: "Removing animations is only available in development (npm run dev)." }, { status: 403 });
+  }
+  const params = new URL(request.url).searchParams;
+  const model = params.get("model");
+  const name = params.get("name");
+  if (!model || !name) return NextResponse.json({ error: "Missing model or name" }, { status: 400 });
+  try {
+    return NextResponse.json(await trashAnimation(model, name));
+  } catch (error) {
+    return NextResponse.json({ error: (error as Error).message }, { status: 400 });
   }
 }
