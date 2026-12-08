@@ -75,19 +75,19 @@ import { useViewerSettings } from "./use-viewer-settings";
 const ModelScene = dynamic(() => import("./model-scene"), { ssr: false });
 
 /**
- * Rig-making tools (Auto rig, Bone chains, Record chain motion) — paused for now. They write
- * into public/, so they only ever show in development; set to true to bring them back.
+ * Rig-making tools (Auto rig, Bone chains, Record chain motion) — paused for now; set to true
+ * to bring them back.
  * Recorded layers already in the library still play.
  */
 const RIGGING_TOOLS: boolean = false;
 
-/** What the viewer shows: a library asset (public/assets/models) or a local file (blob URL). */
+/** What the viewer shows: a library asset (Storage) or a local file (blob URL). */
 export type ViewerModel = {
   name: string;
   size: number;
   url: string;
   source: "local" | "asset";
-  /** When it was added to the library, from data.json (assets only). */
+  /** When it was added to the library, from the stored library list (assets only). */
   added?: string;
 };
 
@@ -437,8 +437,8 @@ export default function ModelViewer({ model, onDropModel }: ModelViewerProps) {
                         ) : (
                           <div className="h-24 animate-pulse rounded-lg bg-muted" />
                         )}
-                        {/* Library models only, on the dev server (it moves files out of public/). */}
-                        {model.source === "asset" && process.env.NODE_ENV !== "production" && (
+                        {/* Library models only (a local file isn't in the library). */}
+                        {model.source === "asset" && (
                           <DeleteModelButton name={model.name} />
                         )}
                       </div>
@@ -559,16 +559,15 @@ export default function ModelViewer({ model, onDropModel }: ModelViewerProps) {
 
               <BackgroundCard background={background} onUpload={() => bgInputRef.current?.click()} />
 
-              {/* Writing the rigged copy into public/ is a dev-server feature. */}
-              {RIGGING_TOOLS && process.env.NODE_ENV !== "production" && characterId && stats && (stats.bones === 0 || rigging) && !editingChains && (
+              {RIGGING_TOOLS && characterId && stats && (stats.bones === 0 || rigging) && !editingChains && (
                 <AutoRigCard rig={rig} />
               )}
 
-              {RIGGING_TOOLS && process.env.NODE_ENV !== "production" && characterId && stats && !rigging && !recording && (
+              {RIGGING_TOOLS && characterId && stats && !rigging && !recording && (
                 <BoneChainsCard tool={chains} />
               )}
 
-              {RIGGING_TOOLS && process.env.NODE_ENV !== "production" && characterId && recorder.available && !rigging && !editingChains && (
+              {RIGGING_TOOLS && characterId && recorder.available && !rigging && !editingChains && (
                 <RecordMotionCard tool={recorder} />
               )}
 
@@ -624,31 +623,28 @@ export default function ModelViewer({ model, onDropModel }: ModelViewerProps) {
                                 <Icon className="size-6 text-muted-foreground transition-[color,scale] group-hover/motion:scale-110 group-hover/motion:text-foreground group-aria-pressed/motion:text-primary" />
                                 <span className="text-xs font-medium">{motion.label}</span>
                               </button>
-                              {/* Removing writes into public/: dev server only. */}
-                              {process.env.NODE_ENV !== "production" && (
-                                <ConfirmDelete
-                                  title={`Remove "${motion.label}"?`}
-                                  description={
-                                    <>
-                                      It is removed from this character (<span className="font-mono text-xs">{motion.file}.glb</span>{" "}
-                                      moves to .trash/). You can undo right after.
-                                    </>
-                                  }
-                                  confirmLabel="Remove"
-                                  onConfirm={() => void removeMotion(motion).then((ok) => ok && active && setActiveAnimation(null))}
-                                  render={
-                                    <Button
-                                      variant="ghost"
-                                      size="icon-xs"
-                                      className="absolute top-1.5 right-1.5 text-muted-foreground opacity-0 transition-opacity group-hover/tile:opacity-100 hover:text-destructive focus-visible:opacity-100 data-popup-open:opacity-100"
-                                      aria-label={`Remove ${motion.label}`}
-                                      title={`Remove ${motion.label}`}
-                                    />
-                                  }
-                                >
-                                  <Trash2 />
-                                </ConfirmDelete>
-                              )}
+                              <ConfirmDelete
+                                title={`Remove "${motion.label}"?`}
+                                description={
+                                  <>
+                                    It is removed from this character (<span className="font-mono text-xs">{motion.file}.glb</span>{" "}
+                                    goes to the trash). You can undo right after.
+                                  </>
+                                }
+                                confirmLabel="Remove"
+                                onConfirm={() => void removeMotion(motion).then((ok) => ok && active && setActiveAnimation(null))}
+                                render={
+                                  <Button
+                                    variant="ghost"
+                                    size="icon-xs"
+                                    className="absolute top-1.5 right-1.5 text-muted-foreground opacity-0 transition-opacity group-hover/tile:opacity-100 hover:text-destructive focus-visible:opacity-100 data-popup-open:opacity-100"
+                                    aria-label={`Remove ${motion.label}`}
+                                    title={`Remove ${motion.label}`}
+                                  />
+                                }
+                              >
+                                <Trash2 />
+                              </ConfirmDelete>
                             </div>
                           );
                         })}
@@ -709,7 +705,7 @@ export default function ModelViewer({ model, onDropModel }: ModelViewerProps) {
                     )}
                     {tripoRig && !characterId && stats.animations.length === 0 && (
                       <p className="text-xs text-muted-foreground">
-                        Animations can be added to models in the library (public/assets/models).
+                        Animations can be added to models in the library.
                       </p>
                     )}
                     {stats.bones > 0 && !tripoRig && stats.animations.length === 0 && layerMotions.length === 0 && !recorder.available && (
@@ -718,8 +714,7 @@ export default function ModelViewer({ model, onDropModel }: ModelViewerProps) {
                       </p>
                     )}
 
-                    {/* Writing into public/ is a dev-server feature, like model downloads. */}
-                    {tripoRig && characterId && !rigging && !editingChains && process.env.NODE_ENV !== "production" && (
+                    {tripoRig && characterId && !rigging && !editingChains && (
                       <AnimationImportForm
                         modelId={characterId}
                         onAdded={(name) => {
@@ -760,7 +755,7 @@ function DeleteModelButton({ name }: { name: string }) {
       title="Delete this model?"
       description={
         <>
-          <span className="font-mono text-xs">{name}</span> moves to .trash/ with its thumbnail and animations. You
+          <span className="font-mono text-xs">{name}</span> goes to the trash with its thumbnail and animations. You
           can undo right after.
         </>
       }
@@ -910,7 +905,7 @@ function fmt(n: number) {
 }
 
 /**
- * Background picker: none, the presets from public/assets/backgrounds (backgrounds.json sets
+ * Background picker: none, the presets from Storage assets/backgrounds (Firestore "backgrounds" sets
  * their order and names), or an image of the user's own (also by dropping it onto the stage).
  */
 function BackgroundCard({ background, onUpload }: { background: Background | null; onUpload: () => void }) {
@@ -971,7 +966,7 @@ function BackgroundCard({ background, onUpload }: { background: Background | nul
           <p className="text-xs text-destructive">{presets.manifestError}</p>
         ) : (
           <p className="text-xs text-muted-foreground">
-            {presets?.items.length === 0 && "Put images in public/assets/backgrounds to get presets here. "}
+            {presets?.items.length === 0 && "Upload images to assets/backgrounds in Firebase Storage to get presets here. "}
             Uploads and dropped images stay in your browser. Backgrounds are included in screenshots.
           </p>
         )}

@@ -5,8 +5,7 @@ import { toast } from "sonner";
 import type { LibraryMotion } from "./motion-library";
 
 /**
- * Remove an animation from a character (dev server only). The server moves its file to
- * .trash/, so the toast offers Undo for a while. `onChanged` runs after a removal or a restore
+ * Remove an animation from a character. The server moves its record to the trash, so the toast offers Undo for a while. `onChanged` runs after a removal or a restore
  * (reload the library).
  */
 export function useRemoveMotion(modelId: string | null, onChanged: () => void) {
@@ -42,7 +41,7 @@ export function useRemoveMotion(modelId: string | null, onChanged: () => void) {
         onChanged();
         toast.success(`Removed ${motion.label}`, {
           id: toastId,
-          description: "Moved to .trash/",
+          description: "Moved to the trash",
           duration: 10_000,
           action: { label: "Undo", onClick: () => void restore(data.trashId, motion.label) },
         });

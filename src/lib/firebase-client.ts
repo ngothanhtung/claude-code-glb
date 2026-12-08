@@ -1,0 +1,22 @@
+"use client";
+
+import { getApp, getApps, initializeApp } from "firebase/app";
+import { getAuth, type Auth } from "firebase/auth";
+import { firebaseConfig, SESSION_COOKIE } from "./firebase-config";
+
+/** The browser's Firebase Auth instance (created on first use; signed-in state persists in IndexedDB). */
+export function firebaseAuth(): Auth {
+  const app = getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
+  return getAuth(app);
+}
+
+/**
+ * Mirror the ID token into the session cookie the server checks (proxy + route handlers).
+ * The token lives an hour; Firebase refreshes it before then and <AuthSync /> writes the new one.
+ */
+export function writeSessionCookie(token: string | null) {
+  const secure = location.protocol === "https:" ? "; Secure" : "";
+  document.cookie = token
+    ? `${SESSION_COOKIE}=${token}; Path=/; Max-Age=3600; SameSite=Lax${secure}`
+    : `${SESSION_COOKIE}=; Path=/; Max-Age=0; SameSite=Lax${secure}`;
+}

@@ -9,7 +9,7 @@ import { findRig } from "./tripo-rig";
 /**
  * A character's motion library: animation-only .glb files — Tripo exports of the rigged model
  * with an animation applied (skeleton + one clip, no mesh), or motions recorded in the viewer
- * for its bone chains — in public/assets/models/<character id>/animations/<name>.glb (see
+ * for its bone chains — in assets/models/<character id>/animations/<name>.glb in Storage (see
  * src/lib/animation-library.ts). Clips are mapped onto the model by bone name. A model without
  * any has no animation list.
  */

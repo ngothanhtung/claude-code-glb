@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
-import { assetUrl, modelFrontAxis, thumbnailUrl } from "@/lib/asset-paths";
+import { modelFrontAxis } from "@/lib/asset-paths";
 import type { AssetList, GlbAsset } from "@/lib/glb-assets";
 import { renderThumbnail } from "./thumbnail-renderer";
 import { onAssetsChanged } from "./viewer-stores";
@@ -15,10 +15,9 @@ export type AssetItem = GlbAsset & {
 };
 
 /**
- * The public/assets/models model list, plus a background queue that renders a thumbnail for every
- * model that lacks one — one at a time, since each render loads a full ~20 MB model.
- * Thumbnails are saved to disk in development; where saving isn't possible (production)
- * they are kept in memory for the session instead.
+ * The model library, plus a background queue that renders a thumbnail for every model that
+ * lacks one — one at a time, since each render loads a full ~20 MB model. Thumbnails are
+ * saved to Storage; if saving fails they are kept in memory for the session instead.
  */
 export function useAssets() {
   const [assets, setAssets] = useState<GlbAsset[]>([]);
@@ -29,7 +28,7 @@ export function useAssets() {
   const [queueTick, setQueueTick] = useState(0);
   const busy = useRef(false);
 
-  /** Persist a new gallery order to public/assets/models/data.json (development only). */
+  /** Persist a new gallery order (Firestore). */
   const saveOrder = useCallback(async (order: string[]) => {
     const res = await fetch("/api/assets", {
       method: "PUT",
@@ -85,11 +84,11 @@ export function useAssets() {
   useEffect(() => {
     if (busy.current || !nextPending) return;
     busy.current = true;
-    const { name } = nextPending;
+    const { name, url: modelUrl } = nextPending;
 
     Promise.resolve()
       .then(() => setRendering(name))
-      .then(() => renderThumbnail(assetUrl(name), modelFrontAxis(name)))
+      .then(() => renderThumbnail(modelUrl, modelFrontAxis(name)))
       .then(async (blob) => {
         const res = await fetch(`/api/assets/thumbnail?name=${encodeURIComponent(name)}`, {
           method: "POST",
@@ -97,8 +96,8 @@ export function useAssets() {
           body: blob,
         }).catch(() => null);
         if (res?.ok) {
-          const { thumbnailVersion } = (await res.json()) as { thumbnailVersion: number };
-          setAssets((prev) => prev.map((a) => (a.name === name ? { ...a, thumbnailVersion } : a)));
+          const { thumbnailUrl, thumbnailVersion } = (await res.json()) as { thumbnailUrl: string; thumbnailVersion: number };
+          setAssets((prev) => prev.map((a) => (a.name === name ? { ...a, thumbnailUrl, thumbnailVersion } : a)));
         } else {
           setSessionThumbs((prev) => ({ ...prev, [name]: URL.createObjectURL(blob) }));
         }
@@ -117,7 +116,7 @@ export function useAssets() {
   const items = useMemo<AssetItem[]>(
     () =>
       assets.map((a) => {
-        const url = a.thumbnailVersion !== null ? thumbnailUrl(a.name, a.thumbnailVersion) : (sessionThumbs[a.name] ?? null);
+        const url = a.thumbnailUrl ?? sessionThumbs[a.name] ?? null;
         const thumbnailState: ThumbnailState = url
           ? "ready"
           : failed[a.name]
@@ -138,8 +137,8 @@ async function loadAssets(): Promise<GlbAsset[]> {
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   const data: AssetList = await res.json();
   if (data.manifestError) {
-    // Shown once per message: a broken hand edit of data.json falls back to newest-first.
-    toast.warning("data.json ignored", { id: "manifest-error", description: data.manifestError });
+    // Shown once per message: without the stored order the gallery falls back to newest-first.
+    toast.warning("Gallery order unavailable", { id: "manifest-error", description: data.manifestError });
   }
   return data.assets;
 }

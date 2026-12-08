@@ -7,7 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "glb:download": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/download-glb.ts"
+    "glb:download": "node --env-file-if-exists=.env.local --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/download-glb.ts"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",
@@ -18,6 +18,7 @@
     "@react-three/fiber": "^9.8.2",
     "class-variance-authority": "^0.7.1",
     "cn": "^0.5.2",
+    "firebase": "^13.4.0",
     "lucide-react": "^1.88.0",
     "next": "16.5.1",
     "next-themes": "^0.4.6",

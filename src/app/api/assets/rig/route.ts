@@ -1,10 +1,17 @@
-import { mkdir, stat } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import { openAsBlob } from "node:fs";
+import { rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { NextResponse } from "next/server";
 import { copyAnimations } from "@/lib/animation-library";
 import { upsertManifestEntry } from "@/lib/asset-manifest";
-import { assetNameFromId, modelFolderLabel } from "@/lib/asset-paths";
-import { MODELS_DIR, modelPaths } from "@/lib/glb-assets";
+import { assetId, assetNameFromId, storagePaths } from "@/lib/asset-paths";
+import { downloadObject, uploadObject } from "@/lib/firebase-storage";
+import { getGlbAsset } from "@/lib/glb-assets";
 import { writeRiggedGlb, type RigBone, type RigPart, type RigPrimitive } from "@/lib/glb-rig";
+import { modelsStore } from "@/lib/manifest-store";
+import { requireSession } from "@/lib/session";
 
 /** What was added: a whole skeleton (auto-rig) or bone chains (on any model). */
 const KINDS = {
@@ -26,14 +33,13 @@ type Meta = {
 /**
  * Save new bones as a new library model: multipart POST with `meta` (JSON) and, per
  * primitive i, `joints{i}` (4 × u16 per vertex) / `weights{i}` (4 × u8). Writes
- * public/assets/models/<id>/<id>.glb with id <model>_autorig or <model>_bones (409 if it exists, unless `replace`;
- * re-saving a `_bones` model writes over it), lists it in data.json and copies the chosen
- * character's animations to it. Development only.
+ * assets/models/<id>/<id>.glb in Storage, id <model>_autorig or <model>_bones (409 if it exists, unless `replace`;
+ * re-saving a `_bones` model writes over it), lists it in the gallery and copies the chosen
+ * character's animations to it.
  */
 export async function POST(request: Request) {
-  if (process.env.NODE_ENV === "production") {
-    return NextResponse.json({ error: "Saving rigs is only available in development (npm run dev)." }, { status: 403 });
-  }
+  const session = await requireSession();
+  if (session instanceof NextResponse) return session;
 
   let meta: Meta;
   let parts: RigPart[];
@@ -58,34 +64,44 @@ export async function POST(request: Request) {
   if (typeof meta.model !== "string" || !/^[A-Za-z0-9._-]+$/.test(meta.model) || meta.model.startsWith(".")) {
     return NextResponse.json({ error: "Invalid model id" }, { status: 400 });
   }
-  const source = modelPaths(MODELS_DIR, assetNameFromId(meta.model)).model;
   const kindName = meta.kind ?? "autorig";
   const kind = Object.hasOwn(KINDS, kindName) ? KINDS[kindName] : null;
   if (!kind) return NextResponse.json({ error: "Invalid kind" }, { status: 400 });
   const id = meta.model.endsWith(kind.suffix) ? meta.model : `${meta.model}${kind.suffix}`;
   const name = assetNameFromId(id);
-  const targetPaths = modelPaths(MODELS_DIR, name);
-  const target = targetPaths.model;
-
-  if (!(await stat(source).catch(() => null))?.isFile()) {
-    return NextResponse.json({ error: `No model "${meta.model}" in ${modelFolderLabel(meta.model)}` }, { status: 404 });
+  const sourceAsset = await getGlbAsset(meta.model, session.token);
+  if (!sourceAsset) {
+    return NextResponse.json({ error: `No model "${meta.model}" in the library` }, { status: 404 });
   }
-  if (!meta.replace && (await stat(target).catch(() => null))) {
+  if (!meta.replace && (await getGlbAsset(assetId(name), session.token))) {
     return NextResponse.json({ error: `${name} already exists`, exists: true }, { status: 409 });
   }
 
+  // The writer works on files: the source comes down from Storage, the result goes back up.
+  const work = path.join(tmpdir(), `studio3dr-rig-${randomUUID()}`);
+  const source = `${work}-source.glb`;
+  const target = `${work}-target.glb`;
   try {
-    await mkdir(targetPaths.folder, { recursive: true });
-    const size = await writeRiggedGlb(source, target, meta, parts);
-    await upsertManifestEntry(MODELS_DIR, { name, size, added: new Date().toISOString(), generator: kind.generator }).catch(
-      () => {}, // a broken data.json must not lose the file; the next listing reports it
-    );
+    await writeFile(source, await downloadObject(storagePaths(sourceAsset.name).model, session.token));
+    await writeRiggedGlb(source, target, meta, parts);
+    const object = await uploadObject(storagePaths(name).model, await openAsBlob(target), "model/gltf-binary", session.token);
+    await upsertManifestEntry(modelsStore(session.token), {
+      name,
+      size: object.size,
+      added: new Date().toISOString(),
+      modified: object.updated,
+      url: object.url,
+      generator: kind.generator,
+      thumbnail: null,
+    });
     const animations =
       meta.animationsFrom && meta.animationsFrom !== id
-        ? await copyAnimations(meta.animationsFrom, id).catch(() => ({ copied: [], skipped: [] }))
+        ? await copyAnimations(meta.animationsFrom, id, session.token).catch(() => ({ copied: [], skipped: [] }))
         : { copied: [], skipped: [] };
-    return NextResponse.json({ id, name, size, animations: animations.copied });
+    return NextResponse.json({ id, name, size: object.size, animations: animations.copied });
   } catch (error) {
     return NextResponse.json({ error: (error as Error).message }, { status: 400 });
+  } finally {
+    await Promise.all([rm(source, { force: true }), rm(target, { force: true })]);
   }
 }

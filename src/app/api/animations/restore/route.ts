@@ -1,11 +1,11 @@
 import { NextResponse } from "next/server";
 import { restoreAnimation } from "@/lib/animation-library";
+import { requireSession } from "@/lib/session";
 
-/** Undo removing an animation: POST { trashId } → { model, name }. Development only. */
+/** Undo removing an animation: POST { trashId } → { model, name }. */
 export async function POST(request: Request) {
-  if (process.env.NODE_ENV === "production") {
-    return NextResponse.json({ error: "Restoring is only available in development (npm run dev)." }, { status: 403 });
-  }
+  const session = await requireSession();
+  if (session instanceof NextResponse) return session;
   let body: { trashId?: unknown };
   try {
     body = await request.json();
@@ -14,7 +14,7 @@ export async function POST(request: Request) {
   }
   if (typeof body.trashId !== "string") return NextResponse.json({ error: "Missing trashId" }, { status: 400 });
   try {
-    return NextResponse.json(await restoreAnimation(body.trashId));
+    return NextResponse.json(await restoreAnimation(body.trashId, session.token));
   } catch (error) {
     return NextResponse.json({ error: (error as Error).message }, { status: 400 });
   }

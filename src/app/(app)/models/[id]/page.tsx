@@ -1,10 +1,11 @@
 import { Suspense } from "react";
 import type { Metadata } from "next";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { ModelPage } from "@/components/glb-viewer/model-page";
 import { ViewerFallback } from "@/components/glb-viewer/viewer-fallback";
-import { assetNameFromId } from "@/lib/asset-paths";
-import { listGlbAssets, MODELS_DIR } from "@/lib/glb-assets";
+import { LOGIN_ROUTE } from "@/lib/firebase-config";
+import { getGlbAsset } from "@/lib/glb-assets";
+import { getSession } from "@/lib/session";
 
 export async function generateMetadata({ params }: PageProps<"/models/[id]">): Promise<Metadata> {
   const { id } = await params;
@@ -23,9 +24,9 @@ export default function Page({ params }: PageProps<"/models/[id]">) {
 
 async function Model({ params }: { params: PageProps<"/models/[id]">["params"] }) {
   const { id } = await params;
-  const name = assetNameFromId(id);
-  const { assets } = await listGlbAssets(MODELS_DIR);
-  const asset = assets.find((a) => a.name === name);
+  const session = await getSession();
+  if (!session) redirect(`${LOGIN_ROUTE}?next=${encodeURIComponent(`/models/${id}`)}`);
+  const asset = await getGlbAsset(id, session.token).catch(() => null);
   if (!asset) notFound();
   return <ModelPage asset={asset} />;
 }

@@ -1,33 +1,41 @@
 /**
  * Server side of the per-character motion library: animation-only .glb files (Tripo exports of
- * the rigged model with an animation applied — a skeleton plus a clip, no mesh), stored in the
- * model's own folder:
+ * the rigged model with an animation applied — a skeleton plus a clip, no mesh), stored in
+ * Storage next to the model and indexed in Firestore:
  *
- *   public/assets/models/<character id>/animations/<name>.glb
+ *   Storage    assets/models/<character id>/animations/<name>.glb
+ *   Firestore  animations/<character id>~<name>  { model, name, path, url, size, added, modified }
  *
  * A character id is the asset id of a model (its file name without .glb).
- * A character without an animations folder has no animations.
  */
 
 import { randomUUID } from "node:crypto";
-import { createWriteStream } from "node:fs";
-import { copyFile, mkdir, open, readdir, readFile, rename, rm, rmdir, stat, writeFile } from "node:fs/promises";
+import { createWriteStream, openAsBlob } from "node:fs";
+import { open, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
-import { animationsUrl, assetNameFromId, modelFolderLabel } from "./asset-paths";
-import { TRASH_DIR } from "./asset-trash";
-import { inspectGlb, MODELS_DIR, modelPaths } from "./glb-assets";
+import { assetNameFromId, storagePaths } from "./asset-paths.ts";
+import { TRASH } from "./asset-trash.ts";
+import { downloadObject, uploadObject } from "./firebase-storage.ts";
+import { commit, getDocument, listDocuments, queryEquals } from "./firestore-rest.ts";
+import { inspectGlb } from "./glb-assets.ts";
 
 /** Animation clips are small; anything bigger is almost certainly a full model. */
 const MAX_ANIMATION_BYTES = 100 * 1024 * 1024;
+const COLLECTION = "animations";
 
 export type AnimationFile = {
   /** Motion name: the file name without .glb. */
   name: string;
-  /** Public URL, versioned by modification time so a replaced file is never served stale. */
+  /** Download link in Storage. */
   url: string;
 };
+
+type AnimationDoc = { model: string; name: string; path: string; url: string; size: number; added: string; modified: string };
+
+const docId = (modelId: string, name: string) => `${modelId}~${name}`;
 
 /** "Fold arms" → "fold_arms". Null if nothing usable is left. */
 export function normalizeAnimationName(raw: string): string | null {
@@ -40,73 +48,80 @@ export function normalizeAnimationName(raw: string): string | null {
   return name || null;
 }
 
-/** A character id must name an existing model in the library (and nothing else). */
-async function characterDir(modelId: string): Promise<string> {
+/** A character id must name a model in the library (and nothing else). */
+async function assertCharacter(modelId: string, idToken: string): Promise<void> {
   if (!/^[A-Za-z0-9._-]+$/.test(modelId) || modelId.startsWith(".")) throw new Error("Invalid model id");
-  const paths = modelPaths(MODELS_DIR, assetNameFromId(modelId));
-  const model = await stat(paths.model).catch(() => null);
-  if (!model?.isFile()) throw new Error(`No model "${modelId}" in ${modelFolderLabel(modelId)}`);
-  return paths.animations;
+  if (!(await getDocument("models", modelId, idToken))) throw new Error(`No model "${modelId}" in the library`);
 }
 
-async function listDir(dir: string, urlBase: string): Promise<AnimationFile[]> {
-  const entries = await readdir(dir, { withFileTypes: true }).catch((error: NodeJS.ErrnoException) => {
-    if (error.code === "ENOENT") return [];
-    throw error;
-  });
-  const files = await Promise.all(
-    entries
-      .filter((e) => e.isFile() && e.name.toLowerCase().endsWith(".glb"))
-      .map(async (e) => {
-        const { mtimeMs } = await stat(path.join(dir, e.name));
-        return {
-          name: e.name.replace(/\.glb$/i, ""),
-          url: `${urlBase}/${encodeURIComponent(e.name)}?v=${Math.round(mtimeMs)}`,
-        };
-      }),
-  );
-  return files.sort((a, b) => a.name.localeCompare(b.name));
-}
+const toFile = (doc: Record<string, unknown>): AnimationFile | null =>
+  typeof doc.name === "string" && typeof doc.url === "string" ? { name: doc.name, url: doc.url } : null;
 
 /** The animations added to one character, by name. */
-export async function listAnimations(modelId: string): Promise<AnimationFile[]> {
-  return listDir(await characterDir(modelId), animationsUrl(modelId));
+export async function listAnimations(modelId: string, idToken: string): Promise<AnimationFile[]> {
+  await assertCharacter(modelId, idToken);
+  const docs = await queryEquals(COLLECTION, "model", modelId, idToken);
+  return docs
+    .map((d) => toFile(d.data))
+    .filter((f) => f !== null)
+    .sort((a, b) => a.name.localeCompare(b.name));
 }
 
-/** Every character that has animations, with their names (for "Copy from…"). */
-export async function listAllAnimations(): Promise<{ model: string; names: string[] }[]> {
-  const entries = await readdir(MODELS_DIR, { withFileTypes: true }).catch(() => []);
-  const characters = await Promise.all(
-    entries
-      .filter((e) => e.isDirectory() && !e.name.startsWith("."))
-      .map(async (e) => {
-        const files = await listAnimations(e.name).catch(() => null); // not a model folder, or deleted meanwhile
-        return files && files.length > 0 ? { model: e.name, names: files.map((f) => f.name) } : null;
-      }),
-  );
-  return characters.filter((c) => c !== null).sort((a, b) => a.model.localeCompare(b.model));
+/** Every character that has animations, with their names. */
+export async function listAllAnimations(idToken: string): Promise<{ model: string; names: string[] }[]> {
+  const byModel = new Map<string, string[]>();
+  for (const { data } of await listDocuments(COLLECTION, idToken)) {
+    if (typeof data.model !== "string" || typeof data.name !== "string") continue;
+    byModel.set(data.model, [...(byModel.get(data.model) ?? []), data.name]);
+  }
+  return [...byModel]
+    .map(([model, names]) => ({ model, names: names.sort() }))
+    .sort((a, b) => a.model.localeCompare(b.model));
 }
+
+/** Upload a checked .glb (on local disk) as the character's `<name>` animation and index it. */
+async function storeAnimation(modelId: string, name: string, file: string, idToken: string): Promise<void> {
+  const objectPath = storagePaths(assetNameFromId(modelId)).animation(name);
+  const object = await uploadObject(objectPath, await openAsBlob(file), "model/gltf-binary", idToken);
+  const now = new Date().toISOString();
+  const previous = await getDocument(COLLECTION, docId(modelId, name), idToken);
+  const doc: AnimationDoc = {
+    model: modelId,
+    name,
+    path: objectPath,
+    url: object.url,
+    size: object.size,
+    added: typeof previous?.added === "string" ? previous.added : now,
+    modified: object.updated,
+  };
+  await commit([{ set: { collection: COLLECTION, id: docId(modelId, name), data: doc } }], idToken);
+}
+
+const hasAnimation = async (modelId: string, name: string, idToken: string) =>
+  (await getDocument(COLLECTION, docId(modelId, name), idToken)) !== null;
 
 /**
  * Copy one character's animations to another (any rig with Tripo bone names can play them,
  * see retargetMotion). Names the target already has are kept, not overwritten.
  */
-export async function copyAnimations(from: string, to: string): Promise<{ copied: string[]; skipped: string[] }> {
+export async function copyAnimations(
+  from: string,
+  to: string,
+  idToken: string,
+): Promise<{ copied: string[]; skipped: string[] }> {
   if (from === to) throw new Error("Pick another character to copy from");
-  const [source, target] = await Promise.all([characterDir(from), characterDir(to)]);
-  const files = await listDir(source, "");
-  await mkdir(target, { recursive: true });
+  const files = await listAnimations(from, idToken);
+  await assertCharacter(to, idToken);
   const copied: string[] = [];
   const skipped: string[] = [];
   for (const { name } of files) {
-    try {
-      // COPYFILE_EXCL: fail instead of replacing an animation the character already has.
-      await copyFile(path.join(source, `${name}.glb`), path.join(target, `${name}.glb`), 1);
-      copied.push(name);
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+    if (await hasAnimation(to, name, idToken)) {
       skipped.push(name);
+      continue;
     }
+    const bytes = await downloadObject(storagePaths(assetNameFromId(from)).animation(name), idToken);
+    await withTempFile(bytes, (file) => storeAnimation(to, name, file, idToken));
+    copied.push(name);
   }
   return { copied, skipped };
 }
@@ -120,7 +135,7 @@ export class AnimationExistsError extends Error {
 const inFlight = new Set<string>();
 
 /**
- * Download a Tripo retarget export into the character's folder as `<name>.glb`.
+ * Download a Tripo retarget export as the character's `<name>` animation.
  * The file must be a glTF binary with at least one animation and a Tripo skeleton (a "Hip" bone).
  */
 export async function saveAnimationFromUrl(opts: {
@@ -128,6 +143,7 @@ export async function saveAnimationFromUrl(opts: {
   name: string;
   modelId: string;
   replace?: boolean;
+  idToken: string;
 }): Promise<{ name: string; replaced: boolean; clips: number }> {
   let url: URL;
   try {
@@ -139,17 +155,15 @@ export async function saveAnimationFromUrl(opts: {
 
   const name = normalizeAnimationName(opts.name);
   if (!name) throw new Error("Enter a name for the animation (letters, digits, _)");
+  await assertCharacter(opts.modelId, opts.idToken);
 
-  const dir = await characterDir(opts.modelId);
-  const filePath = path.join(dir, `${name}.glb`);
-  if (inFlight.has(filePath)) throw new Error(`"${name}" is already being downloaded`);
-  inFlight.add(filePath);
+  const key = docId(opts.modelId, name);
+  if (inFlight.has(key)) throw new Error(`"${name}" is already being downloaded`);
+  inFlight.add(key);
 
+  const temp = path.join(tmpdir(), `studio3dr-anim-${randomUUID()}.glb`);
   try {
-    const existed = await stat(filePath).then(
-      () => true,
-      () => false,
-    );
+    const existed = await hasAnimation(opts.modelId, name, opts.idToken);
     if (existed && !opts.replace) throw new AnimationExistsError(name);
 
     const res = await fetch(url, { redirect: "follow" });
@@ -161,44 +175,50 @@ export async function saveAnimationFromUrl(opts: {
       throw new Error("File is larger than 100 MB — expected an animation-only export");
     }
 
-    await mkdir(dir, { recursive: true });
-    const temp = `${filePath}.${randomUUID().slice(0, 8)}.part`;
-    try {
-      let received = 0;
-      const body = Readable.fromWeb(res.body as import("node:stream/web").ReadableStream);
-      body.on("data", (chunk: Buffer) => {
-        received += chunk.length;
-        if (received > MAX_ANIMATION_BYTES) body.destroy(new Error("File is larger than 100 MB"));
-      });
-      await pipeline(body, createWriteStream(temp));
+    let received = 0;
+    const body = Readable.fromWeb(res.body as import("node:stream/web").ReadableStream);
+    body.on("data", (chunk: Buffer) => {
+      received += chunk.length;
+      if (received > MAX_ANIMATION_BYTES) body.destroy(new Error("File is larger than 100 MB"));
+    });
+    await pipeline(body, createWriteStream(temp));
 
-      const info = await inspectGlb(temp);
-      if (info.animations === 0) {
-        throw new Error("This file has no animation — use the GLB exported with an animation applied");
-      }
-      if (!(await hasTripoSkeleton(temp))) {
-        throw new Error("No Tripo skeleton (Hip bone) in this file — it can't be mapped onto the model");
-      }
-      await rename(temp, filePath);
-      return { name, replaced: existed, clips: info.animations };
-    } catch (error) {
-      await rm(temp, { force: true });
-      throw error;
+    const info = await inspectGlb(temp);
+    if (info.animations === 0) {
+      throw new Error("This file has no animation — use the GLB exported with an animation applied");
     }
+    if (!(await hasTripoSkeleton(temp))) {
+      throw new Error("No Tripo skeleton (Hip bone) in this file — it can't be mapped onto the model");
+    }
+    await storeAnimation(opts.modelId, name, temp, opts.idToken);
+    return { name, replaced: existed, clips: info.animations };
   } finally {
-    inFlight.delete(filePath);
+    await rm(temp, { force: true });
+    inFlight.delete(key);
+  }
+}
+
+/** Run `fn` with `bytes` written to a temporary file (removed afterwards). */
+async function withTempFile<T>(bytes: Uint8Array, fn: (file: string) => Promise<T>): Promise<T> {
+  const temp = path.join(tmpdir(), `studio3dr-anim-${randomUUID()}.glb`);
+  try {
+    await writeFile(temp, bytes);
+    return await fn(temp);
+  } finally {
+    await rm(temp, { force: true });
   }
 }
 
 /**
  * Store an animation made in the viewer (recorded bone-chain motion: a few nodes + one clip,
- * exported by GLTFExporter) as <model folder>/animations/<name>.glb.
+ * exported by GLTFExporter) as the character's `<name>` animation.
  */
 export async function saveAnimationFile(opts: {
   modelId: string;
   name: string;
   data: Uint8Array;
   replace?: boolean;
+  idToken: string;
 }): Promise<{ name: string; replaced: boolean }> {
   const name = normalizeAnimationName(opts.name);
   if (!name) throw new Error("Enter a name for the animation (letters, digits, _)");
@@ -206,58 +226,59 @@ export async function saveAnimationFile(opts: {
   if (opts.data.byteLength < 20 || Buffer.from(opts.data.buffer, opts.data.byteOffset, 4).toString("latin1") !== "glTF") {
     throw new Error("Not a glTF binary");
   }
-  const dir = await characterDir(opts.modelId);
-  const filePath = path.join(dir, `${name}.glb`);
-  const existed = await stat(filePath).then(
-    () => true,
-    () => false,
-  );
+  await assertCharacter(opts.modelId, opts.idToken);
+  const existed = await hasAnimation(opts.modelId, name, opts.idToken);
   if (existed && !opts.replace) throw new AnimationExistsError(name);
 
-  await mkdir(dir, { recursive: true });
-  const temp = `${filePath}.${randomUUID().slice(0, 8)}.part`;
-  try {
-    await writeFile(temp, opts.data);
-    if ((await inspectGlb(temp)).animations === 0) throw new Error("The file has no animation");
-    await rename(temp, filePath);
-  } catch (error) {
-    await rm(temp, { force: true });
-    throw error;
-  }
+  await withTempFile(opts.data, async (file) => {
+    if ((await inspectGlb(file)).animations === 0) throw new Error("The file has no animation");
+    await storeAnimation(opts.modelId, name, file, opts.idToken);
+  });
   return { name, replaced: existed };
 }
 
 /**
- * Remove one animation from a character, reversibly: the file moves to
- * `.trash/anim-<time>-<model>-<name>/` (with a note of where it came from) → restoreAnimation.
+ * Remove one animation from a character, reversibly: its record moves to the trash
+ * (the file stays in Storage) → restoreAnimation.
  */
-export async function trashAnimation(modelId: string, rawName: string): Promise<{ trashId: string; name: string }> {
+export async function trashAnimation(
+  modelId: string,
+  rawName: string,
+  idToken: string,
+): Promise<{ trashId: string; name: string }> {
   const name = normalizeAnimationName(rawName);
   if (!name || name !== rawName) throw new Error("Invalid animation name");
-  const file = path.join(await characterDir(modelId), `${name}.glb`);
-  if (!(await stat(file).catch(() => null))?.isFile()) throw new Error(`This character has no animation "${name}"`);
+  const entry = await getDocument(COLLECTION, docId(modelId, name), idToken);
+  if (!entry) throw new Error(`This character has no animation "${name}"`);
 
   const trashId = `anim-${Date.now()}-${modelId}-${name}`;
-  const dir = path.join(TRASH_DIR, trashId);
-  await mkdir(dir, { recursive: true });
-  await writeFile(path.join(dir, "meta.json"), `${JSON.stringify({ model: modelId, name, deletedAt: new Date().toISOString() }, null, 2)}\n`);
-  await rename(file, path.join(dir, `${name}.glb`));
-  await rmdir(path.dirname(file)).catch(() => {}); // the animations folder, once empty
+  await commit(
+    [
+      { set: { collection: TRASH, id: trashId, data: { kind: "animation", entry, deletedAt: new Date().toISOString() } } },
+      { delete: { collection: COLLECTION, id: docId(modelId, name) } },
+    ],
+    idToken,
+  );
   return { trashId, name };
 }
 
 /** Put a removed animation back. Fails if the character has one of that name again. */
-export async function restoreAnimation(trashId: string): Promise<{ model: string; name: string }> {
+export async function restoreAnimation(trashId: string, idToken: string): Promise<{ model: string; name: string }> {
   if (!/^anim-\d+-[A-Za-z0-9._-]+$/.test(trashId)) throw new Error("Invalid trash id");
-  const dir = path.join(TRASH_DIR, trashId);
-  const meta = JSON.parse(await readFile(path.join(dir, "meta.json"), "utf8").catch(() => "null")) as { model: string; name: string } | null;
-  if (!meta) throw new Error("Nothing to restore (already restored or emptied)");
-  const target = path.join(await characterDir(meta.model), `${meta.name}.glb`);
-  if (await stat(target).catch(() => null)) throw new AnimationExistsError(meta.name);
-  await mkdir(path.dirname(target), { recursive: true });
-  await rename(path.join(dir, `${meta.name}.glb`), target);
-  await rm(dir, { recursive: true, force: true });
-  return meta;
+  const doc = await getDocument(TRASH, trashId, idToken);
+  const entry = doc?.kind === "animation" ? (doc.entry as Partial<AnimationDoc> | undefined) : undefined;
+  if (!entry || typeof entry.model !== "string" || typeof entry.name !== "string") {
+    throw new Error("Nothing to restore (already restored or emptied)");
+  }
+  if (await hasAnimation(entry.model, entry.name, idToken)) throw new AnimationExistsError(entry.name);
+  await commit(
+    [
+      { set: { collection: COLLECTION, id: docId(entry.model, entry.name), data: entry } },
+      { delete: { collection: TRASH, id: trashId } },
+    ],
+    idToken,
+  );
+  return { model: entry.model, name: entry.name };
 }
 
 /** Whether the GLB's skin joints include the Hip bone every Tripo rig has. */

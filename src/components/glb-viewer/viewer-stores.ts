@@ -31,11 +31,11 @@ const revokeLater = (url: string) => setTimeout(() => URL.revokeObjectURL(url), 
 /* ---------- background image (shown behind the canvas, kept while switching models) ---------- */
 
 /**
- * `preset` is the file name of a preset from public/assets/backgrounds (see backgrounds.json);
- * a preset choice is remembered across reloads. Without it, `url` is a blob URL of an image the
- * user picked, which only lives for the session.
+ * `preset` is the file name of a preset in Storage assets/backgrounds (see backgrounds.ts) and
+ * `source` its download link; a preset choice is remembered across reloads. Without them, `url`
+ * is a blob URL of an image the user picked, which only lives for the session.
  */
-export type Background = { name: string; url: string; preset?: string };
+export type Background = { name: string; url: string; preset?: string; source?: string };
 
 const BACKGROUND_KEY = "glb-viewer:background";
 
@@ -46,14 +46,15 @@ export const presetBackground = (preset: { file: string; name: string; url: stri
   name: preset.name,
   url: presetBackgroundUrl(preset.url),
   preset: preset.file,
+  source: preset.url,
 });
 
 function readSavedBackground(): Background | null {
   if (typeof window === "undefined") return null;
   try {
     const saved = JSON.parse(localStorage.getItem(BACKGROUND_KEY) ?? "null");
-    if (typeof saved?.file !== "string" || typeof saved?.name !== "string") return null;
-    return presetBackground({ ...saved, url: `/assets/backgrounds/${encodeURIComponent(saved.file)}` });
+    if (typeof saved?.file !== "string" || typeof saved?.name !== "string" || typeof saved?.url !== "string") return null;
+    return presetBackground(saved);
   } catch {
     return null;
   }
@@ -66,8 +67,11 @@ export function setBackground(next: Background | null) {
   if (prev?.url.startsWith("blob:") && prev.url !== next?.url) revokeLater(prev.url);
   backgroundStore.set(next);
   try {
-    if (next?.preset) localStorage.setItem(BACKGROUND_KEY, JSON.stringify({ file: next.preset, name: next.name }));
-    else localStorage.removeItem(BACKGROUND_KEY);
+    if (next?.preset && next.source) {
+      localStorage.setItem(BACKGROUND_KEY, JSON.stringify({ file: next.preset, name: next.name, url: next.source }));
+    } else {
+      localStorage.removeItem(BACKGROUND_KEY);
+    }
   } catch {
     // storage unavailable (private mode): the choice just isn't remembered
   }

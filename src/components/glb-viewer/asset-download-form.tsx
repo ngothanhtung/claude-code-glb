@@ -27,7 +27,7 @@ type DownloadFormProps = {
   className?: string;
 };
 
-/** Top-bar form: download a .glb from a URL into public/assets/models, then tell the gallery to refresh. */
+/** Top-bar form: download a .glb from a URL into the library (Storage), then tell the gallery to refresh. */
 type DuplicateReason = "exists" | "in-progress";
 
 const DUPLICATE_MESSAGES: Record<DuplicateReason, { title: string; detail: string }> = {

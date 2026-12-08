@@ -1,15 +1,15 @@
 import { NextResponse } from "next/server";
 import { AnimationExistsError, saveAnimationFile } from "@/lib/animation-library";
+import { requireSession } from "@/lib/session";
 
 /**
  * Save an animation made in the viewer (a recorded bone-chain motion) to a character:
  * multipart POST with `model`, `name`, `file` (.glb) and optional `replace=1`.
- * Writes public/assets/models/<model>/animations/<name>.glb. Development only.
+ * Stores assets/models/<model>/animations/<name>.glb in Storage.
  */
 export async function POST(request: Request) {
-  if (process.env.NODE_ENV === "production") {
-    return NextResponse.json({ error: "Saving animations is only available in development (npm run dev)." }, { status: 403 });
-  }
+  const session = await requireSession();
+  if (session instanceof NextResponse) return session;
   let model: unknown, name: unknown, file: unknown, replace: unknown;
   try {
     const form = await request.formData();
@@ -26,6 +26,7 @@ export async function POST(request: Request) {
       name,
       data: new Uint8Array(await file.arrayBuffer()),
       replace: replace === "1",
+      idToken: session.token,
     });
     return NextResponse.json(result);
   } catch (error) {

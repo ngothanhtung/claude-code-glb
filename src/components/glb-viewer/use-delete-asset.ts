@@ -7,8 +7,8 @@ import { modelHref } from "@/lib/asset-paths";
 import { notifyAssetsChanged } from "./viewer-stores";
 
 /**
- * Delete a library model (dev server only). The server moves it — with its thumbnail and own
- * animations — to .trash/, so the toast offers Undo for a while.
+ * Delete a library model. The server moves it — with its thumbnail and own
+ * animations — to the trash, so the toast offers Undo for a while.
  * Resolves true once the model is gone.
  */
 export function useDeleteAsset() {
@@ -47,7 +47,7 @@ export function useDeleteAsset() {
         notifyAssetsChanged();
         toast.success(`Deleted ${name}`, {
           id: toastId,
-          description: "Moved to .trash/ with its thumbnail and animations",
+          description: "Moved to the trash with its thumbnail and animations",
           duration: 10_000,
           action: { label: "Undo", onClick: () => void restore(data.trashId, name) },
         });

@@ -14,7 +14,7 @@ const SUGGESTED_NAMES = ["idle", "walk", "run", "jump", "bow", "wave", "fold_arm
 
 /**
  * Add an animation to one character: paste the URL of a Tripo "retarget" export (the rig
- * with an animation applied) and give it a name. Saved to public/assets/models/<model id>/animations/<name>.glb;
+ * with an animation applied) and give it a name. Saved to assets/models/<model id>/animations/<name>.glb in Storage;
  * a name the character already has asks before replacing.
  */
 export function AnimationImportForm({

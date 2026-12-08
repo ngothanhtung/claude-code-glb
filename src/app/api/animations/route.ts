@@ -6,8 +6,7 @@ import {
   saveAnimationFromUrl,
   trashAnimation,
 } from "@/lib/animation-library";
-
-const DEV = process.env.NODE_ENV !== "production";
+import { requireSession } from "@/lib/session";
 
 /**
  * A character's motion library (see src/lib/animation-library.ts).
@@ -15,13 +14,15 @@ const DEV = process.env.NODE_ENV !== "production";
  * GET ?all → { characters: [{ model, names }] }, every character that has animations.
  */
 export async function GET(request: Request) {
+  const session = await requireSession();
+  if (session instanceof NextResponse) return session;
   await connection(); // read the folder on every request, never at build time
   const params = new URL(request.url).searchParams;
-  if (params.has("all")) return NextResponse.json({ characters: await listAllAnimations() });
+  if (params.has("all")) return NextResponse.json({ characters: await listAllAnimations(session.token) });
   const model = params.get("model");
   if (!model) return NextResponse.json({ error: "Missing model" }, { status: 400 });
   try {
-    return NextResponse.json({ files: await listAnimations(model) });
+    return NextResponse.json({ files: await listAnimations(model, session.token) });
   } catch (error) {
     return NextResponse.json({ error: (error as Error).message }, { status: 400 });
   }
@@ -29,13 +30,12 @@ export async function GET(request: Request) {
 
 /**
  * Add an animation to one character: POST { url, name, model, replace? }.
- * Downloads the Tripo retarget export to public/assets/models/<model>/animations/<name>.glb.
- * Development only, like model downloads (the server fetches a URL and writes into public/).
+ * Downloads the Tripo retarget export, checks it and stores it as
+ * assets/models/<model>/animations/<name>.glb in Storage.
  */
 export async function POST(request: Request) {
-  if (!DEV) {
-    return NextResponse.json({ error: "Adding animations is only available in development (npm run dev)." }, { status: 403 });
-  }
+  const session = await requireSession();
+  if (session instanceof NextResponse) return session;
 
   let body: { url?: unknown; name?: unknown; model?: unknown; replace?: unknown };
   try {
@@ -53,6 +53,7 @@ export async function POST(request: Request) {
       name: body.name,
       modelId: body.model,
       replace: body.replace === true,
+      idToken: session.token,
     });
     return NextResponse.json(result);
   } catch (error) {
@@ -63,18 +64,17 @@ export async function POST(request: Request) {
 
 /**
  * Remove one animation from a character: DELETE ?model=<id>&name=<name> → { trashId, name }.
- * Reversible (the file moves to .trash/, see POST /api/animations/restore). Development only.
+ * Reversible (the record moves to the trash, see POST /api/animations/restore).
  */
 export async function DELETE(request: Request) {
-  if (!DEV) {
-    return NextResponse.json({ error: "Removing animations is only available in development (npm run dev)." }, { status: 403 });
-  }
+  const session = await requireSession();
+  if (session instanceof NextResponse) return session;
   const params = new URL(request.url).searchParams;
   const model = params.get("model");
   const name = params.get("name");
   if (!model || !name) return NextResponse.json({ error: "Missing model or name" }, { status: 400 });
   try {
-    return NextResponse.json(await trashAnimation(model, name));
+    return NextResponse.json(await trashAnimation(model, name, session.token));
   } catch (error) {
     return NextResponse.json({ error: (error as Error).message }, { status: 400 });
   }

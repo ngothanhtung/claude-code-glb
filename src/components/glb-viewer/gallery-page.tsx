@@ -100,9 +100,8 @@ export function GalleryPage() {
           onPageChange={goToPage}
           pageSize={pageSize}
           onPageSizeChange={changePageSize}
-          // data.json can only be written by the dev server (public/ is read-only once deployed).
-          onSaveOrder={process.env.NODE_ENV !== "production" ? saveOrder : undefined}
-          onDelete={process.env.NODE_ENV !== "production" ? (name) => void deleteAsset(name) : undefined}
+          onSaveOrder={saveOrder}
+          onDelete={(name) => void deleteAsset(name)}
         />
       ) : (
         <EmptyState

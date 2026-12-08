@@ -40,11 +40,10 @@ yarn-error.log*
 *.tsbuildinfo
 next-env.d.ts
 
-# downloaded 3D models (large binaries, kept local)
-/public/assets/models/*/*.glb
-/public/assets/models/*/*.part
-/public/assets/models/*/thumb.webp*
-/public/assets/models/*/animations/
-
-# deleted models (restorable from the viewer; empty by hand)
+# asset files live in Firebase Storage now; never commit local copies
+/public/assets/models/
 /.trash/
+/.migration-report.json
+
+# template without values (committed)
+!.env.example

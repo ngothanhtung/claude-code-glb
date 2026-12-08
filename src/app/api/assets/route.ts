@@ -1,24 +1,22 @@
 import { connection, NextResponse } from "next/server";
 import { reorderManifest } from "@/lib/asset-manifest";
 import { trashAsset } from "@/lib/asset-trash";
-import { downloadGlb, listGlbAssets, MODELS_DIR } from "@/lib/glb-assets";
+import { downloadGlb, listGlbAssets } from "@/lib/glb-assets";
+import { modelsStore } from "@/lib/manifest-store";
+import { requireSession } from "@/lib/session";
 
-const DEV = process.env.NODE_ENV !== "production";
-
-/**
- * List the models in public/assets/models, in data.json order.
- * In development the manifest is also brought in sync with the folder (new / deleted files).
- */
+/** The model library (Firestore "models", files in Storage), in gallery order. */
 export async function GET() {
-  await connection(); // read the folder on every request, never at build time
-  return NextResponse.json(await listGlbAssets(MODELS_DIR, { persist: DEV }));
+  await connection(); // read on every request, never at build time
+  const session = await requireSession();
+  if (session instanceof NextResponse) return session;
+  return NextResponse.json(await listGlbAssets(modelsStore(session.token)));
 }
 
-/** Save a new gallery order: PUT { order: ["a.glb", "b.glb", ...] } → rewrites data.json. Dev only. */
+/** Save a new gallery order: PUT { order: ["a.glb", "b.glb", ...] }. */
 export async function PUT(request: Request) {
-  if (!DEV) {
-    return NextResponse.json({ error: "Reordering is only available in development (npm run dev)." }, { status: 403 });
-  }
+  const session = await requireSession();
+  if (session instanceof NextResponse) return session;
 
   let body: { order?: unknown };
   try {
@@ -32,22 +30,18 @@ export async function PUT(request: Request) {
   }
 
   try {
-    await reorderManifest(MODELS_DIR, order);
-    return NextResponse.json(await listGlbAssets(MODELS_DIR, { persist: true }));
+    const store = modelsStore(session.token);
+    await reorderManifest(store, order);
+    return NextResponse.json(await listGlbAssets(store));
   } catch (error) {
     return NextResponse.json({ error: (error as Error).message }, { status: 400 });
   }
 }
 
-/**
- * Download a .glb from a URL into public/assets/models/<id>/.
- * Development only: the server fetches arbitrary URLs and writes to disk, and files added to
- * public/ after `next build` are not served in production anyway.
- */
+/** Download a .glb from a URL into the library (checked, then uploaded to Storage). */
 export async function POST(request: Request) {
-  if (!DEV) {
-    return NextResponse.json({ error: "Downloading is only available in development (npm run dev)." }, { status: 403 });
-  }
+  const session = await requireSession();
+  if (session instanceof NextResponse) return session;
 
   let body: { url?: unknown; name?: unknown; force?: unknown };
   try {
@@ -61,9 +55,10 @@ export async function POST(request: Request) {
 
   try {
     const result = await downloadGlb(body.url, {
-      outDir: MODELS_DIR,
       name: typeof body.name === "string" && body.name.trim() ? body.name : null,
       force: body.force === true,
+      idToken: session.token,
+      store: modelsStore(session.token),
     });
     return NextResponse.json({
       fileName: result.fileName,
@@ -77,18 +72,16 @@ export async function POST(request: Request) {
 }
 
 /**
- * Delete a model: DELETE /api/assets?name=<model.glb>. Reversible — the model, its thumbnail
- * and its own animations move to .trash/ (see asset-trash.ts) → { trashId } for
- * POST /api/assets/restore. Development only.
+ * Delete a model: DELETE /api/assets?name=<model.glb>. Reversible — its record moves to the
+ * trash (see asset-trash.ts) → { trashId } for POST /api/assets/restore.
  */
 export async function DELETE(request: Request) {
-  if (!DEV) {
-    return NextResponse.json({ error: "Deleting is only available in development (npm run dev)." }, { status: 403 });
-  }
+  const session = await requireSession();
+  if (session instanceof NextResponse) return session;
   const name = new URL(request.url).searchParams.get("name");
   if (!name) return NextResponse.json({ error: "Missing name" }, { status: 400 });
   try {
-    return NextResponse.json(await trashAsset(MODELS_DIR, name));
+    return NextResponse.json(await trashAsset(modelsStore(session.token), name, session.token));
   } catch (error) {
     return NextResponse.json({ error: (error as Error).message }, { status: 400 });
   }

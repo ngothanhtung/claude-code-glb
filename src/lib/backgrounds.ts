@@ -1,23 +1,21 @@
 /**
- * Preset backgrounds: images in public/assets/backgrounds, managed by
- * public/assets/backgrounds/backgrounds.json:
+ * Preset backgrounds: images in Storage under assets/backgrounds/, listed (in viewer order,
+ * with editable labels and their download links) in the Firestore collection "backgrounds":
  *
- *   { "version": 1, "items": [ { "file": "winter-bg-01.jpg", "name": "Winter", "added": "<ISO>" }, ... ] }
+ *   { file: "winter-bg-01.jpg", name: "Winter", added: "<ISO>", url: "https://…", order: 0 }
  *
- * The order of `items` is the order in the viewer; `name` is the label (edit freely). The list
- * is kept in sync with the folder: new images are appended (named after the file), entries
- * whose file is gone are dropped. Unknown fields on an entry are kept.
+ * To add one, upload the image to assets/backgrounds/ (Firebase console): the next listing
+ * picks it up (named after the file). Entries whose file is gone are dropped. Unknown fields
+ * on an entry are kept.
  */
 
-import { readdir, readFile, rename, stat, writeFile } from "node:fs/promises";
-import path from "node:path";
+import type { ListStore } from "./asset-manifest.ts";
+import { BACKGROUNDS_PATH } from "./asset-paths.ts";
+import { listObjects, statObject } from "./firebase-storage.ts";
 
-export const BACKGROUNDS_DIR = path.join(process.cwd(), "public", "assets", "backgrounds");
-export const BACKGROUNDS_MANIFEST = "backgrounds.json";
 const IMAGE = /\.(jpe?g|png|webp|avif)$/i;
 
-type Entry = { file: string; name: string; added: string; [extra: string]: unknown };
-type Manifest = { version: 1; items: Entry[] };
+export type BackgroundEntry = { file: string; name: string; added: string; url: string; [extra: string]: unknown };
 
 export type BackgroundPreset = { file: string; name: string; url: string };
 export type BackgroundList = { items: BackgroundPreset[]; manifestError: string | null };
@@ -28,80 +26,65 @@ const labelFor = (file: string) => {
   return words.charAt(0).toUpperCase() + words.slice(1);
 };
 
-async function readManifest(): Promise<Manifest> {
-  const raw = await readFile(path.join(BACKGROUNDS_DIR, BACKGROUNDS_MANIFEST), "utf8").catch(
-    (error: NodeJS.ErrnoException) => {
-      if (error.code === "ENOENT") return "";
-      throw error;
-    },
-  );
-  if (!raw.trim()) return { version: 1, items: [] };
-
-  let data: unknown;
-  try {
-    data = JSON.parse(raw);
-  } catch (error) {
-    throw new Error(`${BACKGROUNDS_MANIFEST} is not valid JSON: ${(error as Error).message}`);
-  }
-  const items = (data as { items?: unknown })?.items;
-  if (!Array.isArray(items)) throw new Error(`${BACKGROUNDS_MANIFEST} must look like { "version": 1, "items": [...] }`);
-
-  const seen = new Set<string>();
-  const valid: Entry[] = [];
-  for (const item of items) {
-    if (!item || typeof item !== "object" || typeof item.file !== "string" || seen.has(item.file)) continue;
-    seen.add(item.file);
-    valid.push({
-      ...item,
-      file: item.file,
-      name: typeof item.name === "string" && item.name.trim() ? item.name : labelFor(item.file),
-      added: typeof item.added === "string" ? item.added : new Date(0).toISOString(),
-    });
-  }
-  return { version: 1, items: valid };
-}
-
-async function writeManifest(manifest: Manifest) {
-  const target = path.join(BACKGROUNDS_DIR, BACKGROUNDS_MANIFEST);
-  await writeFile(`${target}.part`, `${JSON.stringify(manifest, null, 2)}\n`);
-  await rename(`${target}.part`, target);
+/** Validate one stored entry (a missing label falls back to the file name). */
+export function parseBackgroundEntry(item: unknown): BackgroundEntry | null {
+  if (!item || typeof item !== "object") return null;
+  const raw = item as Record<string, unknown>;
+  if (typeof raw.file !== "string" || typeof raw.url !== "string") return null;
+  return {
+    ...raw,
+    file: raw.file,
+    url: raw.url,
+    name: typeof raw.name === "string" && raw.name.trim() ? raw.name : labelFor(raw.file),
+    added: typeof raw.added === "string" ? raw.added : new Date(0).toISOString(),
+  };
 }
 
 /**
- * The presets in backgrounds.json order. With `persist`, the JSON is (re)written when it is
- * missing or out of sync with the folder. A broken JSON is reported, never overwritten.
+ * The presets in stored order. With `persist`, the store is updated when it is out of sync
+ * with the Storage folder. A store that can't be read is reported, never overwritten.
  */
-export async function listBackgrounds({ persist = false } = {}): Promise<BackgroundList> {
-  const entries = await readdir(BACKGROUNDS_DIR, { withFileTypes: true }).catch(() => []);
-  const files = entries.filter((e) => e.isFile() && IMAGE.test(e.name)).map((e) => e.name);
-  const onDisk = new Set(files);
-
+export async function listBackgrounds(
+  store: ListStore<BackgroundEntry>,
+  idToken: string,
+  { persist = false } = {},
+): Promise<BackgroundList> {
   let manifestError: string | null = null;
-  const manifest = await readManifest().catch((error: Error) => {
-    manifestError = error.message;
-    return null;
-  });
+  const [stored, paths] = await Promise.all([
+    store.read().catch((error: Error) => {
+      manifestError = error.message;
+      return null;
+    }),
+    listObjects(`${BACKGROUNDS_PATH}/`, idToken).catch((error: Error) => {
+      manifestError ??= error.message;
+      return null;
+    }),
+  ]);
+  // Without the folder listing nothing can be reconciled: show what is stored.
+  if (paths === null) return { items: (stored ?? []).map(toPreset), manifestError };
 
-  const kept = (manifest?.items ?? []).filter((e) => onDisk.has(e.file));
+  const files = paths.map((p) => p.slice(BACKGROUNDS_PATH.length + 1)).filter((f) => IMAGE.test(f));
+  const onStorage = new Set(files);
+  const kept = (stored ?? []).filter((e) => onStorage.has(e.file));
   const known = new Set(kept.map((e) => e.file));
-  const added = await Promise.all(
-    files
-      .filter((f) => !known.has(f))
-      .sort((a, b) => a.localeCompare(b))
-      .map(async (file): Promise<Entry> => {
-        const { mtime } = await stat(path.join(BACKGROUNDS_DIR, file));
-        return { file, name: labelFor(file), added: mtime.toISOString() };
-      }),
-  );
+  const added = (
+    await Promise.all(
+      files
+        .filter((f) => !known.has(f))
+        .sort((a, b) => a.localeCompare(b))
+        .map(async (file): Promise<BackgroundEntry | null> => {
+          const object = await statObject(`${BACKGROUNDS_PATH}/${file}`, idToken).catch(() => null);
+          return object && { file, name: labelFor(file), added: object.updated, url: object.url };
+        }),
+    )
+  ).filter((e) => e !== null);
   const items = [...kept, ...added];
 
-  const changed = manifest !== null && (added.length > 0 || kept.length !== manifest.items.length);
+  const changed = stored !== null && (added.length > 0 || kept.length !== stored.length);
   if (persist && changed) {
-    await writeManifest({ version: 1, items }).catch(() => {});
+    await store.write(items).catch(() => {});
   }
-
-  return {
-    items: items.map((e) => ({ file: e.file, name: e.name, url: `/assets/backgrounds/${encodeURIComponent(e.file)}` })),
-    manifestError,
-  };
+  return { items: items.map(toPreset), manifestError };
 }
+
+const toPreset = (e: BackgroundEntry): BackgroundPreset => ({ file: e.file, name: e.name, url: e.url });

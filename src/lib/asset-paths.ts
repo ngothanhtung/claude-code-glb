@@ -1,31 +1,34 @@
 /**
- * Layout of the model library, shared by server and browser code (no Node imports, so client
- * components can use it). One folder per model, named by its id (file name without .glb):
+ * Layout of the asset library in Cloud Storage for Firebase, shared by server and browser
+ * code (no Node imports). The same paths the files used to have under public/:
  *
- *   public/assets/models/data.json                  gallery order (see asset-manifest.ts)
- *   public/assets/models/<id>/<id>.glb              the model
- *   public/assets/models/<id>/thumb.webp            its gallery thumbnail
- *   public/assets/models/<id>/animations/<name>.glb its motion library (see animation-library.ts)
+ *   assets/models/<id>/<id>.glb               a model (id = file name without .glb)
+ *   assets/models/<id>/thumb.webp             its gallery thumbnail
+ *   assets/models/<id>/animations/<name>.glb  its motion library (see animation-library.ts)
+ *   assets/backgrounds/<file>                 preset backgrounds (see backgrounds.ts)
+ *
+ * Firestore indexes them (collections "models", "animations", "backgrounds") with their
+ * download links, so pages never have to list the bucket.
  */
 
-/** The library folder, relative to public/ (also its URL path). */
 export const MODELS_PATH = "assets/models";
+export const BACKGROUNDS_PATH = "assets/backgrounds";
 export const THUMBNAIL_FILE = "thumb.webp";
 export const ANIMATIONS_FOLDER = "animations";
 
-const folderUrl = (id: string) => `/${MODELS_PATH}/${encodeURIComponent(id)}`;
+/** Where a library model's files live in the bucket. `name` is the .glb file name. */
+export function storagePaths(name: string) {
+  const folder = `${MODELS_PATH}/${assetId(name)}`;
+  return {
+    folder,
+    model: `${folder}/${name}`,
+    thumbnail: `${folder}/${THUMBNAIL_FILE}`,
+    animation: (animation: string) => `${folder}/${ANIMATIONS_FOLDER}/${animation}.glb`,
+  };
+}
 
-export const assetUrl = (assetName: string) => `${folderUrl(assetId(assetName))}/${encodeURIComponent(assetName)}`;
-
-/** `version` (thumbnail mtime) busts the browser cache when a thumbnail is re-rendered. */
-export const thumbnailUrl = (assetName: string, version: number) =>
-  `${folderUrl(assetId(assetName))}/${THUMBNAIL_FILE}?v=${version}`;
-
-/** URL of a model's animations folder. */
-export const animationsUrl = (id: string) => `${folderUrl(id)}/${ANIMATIONS_FOLDER}`;
-
-/** Where a model's files are, for messages: `public/assets/models/<id>`. */
-export const modelFolderLabel = (id: string) => `public/${MODELS_PATH}/${id}`;
+/** Where a model's files are, for messages: `assets/models/<id>`. */
+export const modelFolderLabel = (id: string) => `${MODELS_PATH}/${id}`;
 
 /**
  * Which horizontal axis a model faces, used for the default camera / thumbnail view.

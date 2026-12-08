@@ -3,25 +3,33 @@
 import { useEffect, useRef } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { Box, Upload, X } from "lucide-react";
-import { Button, buttonVariants } from "@/components/ui/button";
+import { X } from "lucide-react";
+import {
+  Breadcrumb,
+  BreadcrumbItem,
+  BreadcrumbLink,
+  BreadcrumbList,
+  BreadcrumbPage,
+  BreadcrumbSeparator,
+} from "@/components/ui/breadcrumb";
+import { buttonVariants } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
+import { SidebarTrigger } from "@/components/ui/sidebar";
 import { assetNameFromId, modelHref } from "@/lib/asset-paths";
 import { AssetDownloadForm } from "./asset-download-form";
 import { useGalleryHref } from "./gallery-location";
-import { LOCAL_ROUTE, useOpenLocalModel } from "./use-open-local-model";
+import { LOCAL_ROUTE } from "./use-open-local-model";
 import { useLocalModel } from "./viewer-stores";
 
 const MODEL_ROUTE = /^\/models\/([^/]+)$/;
 
 /**
- * Top bar shared by every page (rendered once in the root layout, so a download keeps running
- * while you navigate). The title and Close button follow the current route.
+ * Top bar of every signed-in page (rendered once in the (app) layout, so a download keeps
+ * running while you navigate): sidebar toggle, where you are, download box and Close.
  */
 export function AppHeader() {
   const pathname = usePathname();
   const router = useRouter();
-  const { pick } = useOpenLocalModel();
   const localModel = useLocalModel();
   const galleryHref = useGalleryHref();
 
@@ -40,19 +48,28 @@ export function AppHeader() {
 
   return (
     <header className="sticky top-0 z-30 flex h-14 shrink-0 items-center justify-between gap-4 border-b bg-background/90 px-4 backdrop-blur">
-      <div className="flex min-w-0 items-center gap-3">
-        <Link href="/" className="flex shrink-0 items-center gap-3 rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-ring">
-          <span className="flex size-8 items-center justify-center rounded-lg bg-primary text-primary-foreground">
-            <Box className="size-4" />
-          </span>
-          <span className="text-sm font-semibold tracking-tight">Studio 3DR</span>
-        </Link>
-        {title && (
-          <>
-            <Separator orientation="vertical" className="h-5" />
-            <span className="truncate font-mono text-xs text-muted-foreground">{title}</span>
-          </>
-        )}
+      <div className="flex min-w-0 items-center gap-2">
+        <SidebarTrigger className="-ml-1" />
+        <Separator orientation="vertical" className="mr-2 data-vertical:h-4 data-vertical:self-auto" />
+        <Breadcrumb className="min-w-0">
+          <BreadcrumbList className="flex-nowrap">
+            {title ? (
+              <>
+                <BreadcrumbItem className="hidden md:block">
+                  <BreadcrumbLink render={<Link href={galleryHref} />}>Gallery</BreadcrumbLink>
+                </BreadcrumbItem>
+                <BreadcrumbSeparator className="hidden md:block" />
+                <BreadcrumbItem className="min-w-0">
+                  <BreadcrumbPage className="truncate font-mono text-xs">{title}</BreadcrumbPage>
+                </BreadcrumbItem>
+              </>
+            ) : (
+              <BreadcrumbItem>
+                <BreadcrumbPage>Gallery</BreadcrumbPage>
+              </BreadcrumbItem>
+            )}
+          </BreadcrumbList>
+        </Breadcrumb>
       </div>
 
       <div className="flex min-w-0 items-center gap-2">
@@ -70,10 +87,6 @@ export function AppHeader() {
             Close
           </Link>
         )}
-        <Button size="sm" onClick={pick}>
-          <Upload />
-          Open GLB
-        </Button>
       </div>
     </header>
   );

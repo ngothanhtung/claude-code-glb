@@ -93,16 +93,16 @@ type AssetGalleryProps = {
   pageSize: number;
   /** Pick another page size; omit to hide the choice. */
   onPageSizeChange?: (size: number) => void;
-  /** Persist a new order to data.json. Omit to hide reordering (e.g. in production). */
+  /** Persist a new order (Firestore). Omit to hide reordering (e.g. in production). */
   onSaveOrder?: (order: string[]) => Promise<void>;
   /** Delete a model (two-click confirm on each card). Omit to hide (e.g. in production). */
   onDelete?: (name: string) => void;
 };
 
 /**
- * Full-width card wall in data.json order, `pageSize` cards per page. "Reorder" switches to
+ * Full-width card wall in the stored order, `pageSize` cards per page. "Reorder" switches to
  * drag-and-drop mode over every model at once, so cards can move across pages (mouse, touch or
- * keyboard: focus a card, Space, arrows, Space); "Save order" writes data.json.
+ * keyboard: focus a card, Space, arrows, Space); "Save order" stores it in Firestore.
  */
 export function AssetGallery({
   items,
@@ -153,7 +153,7 @@ export function AssetGallery({
     setSaving(true);
     try {
       await onSaveOrder(ordered.map((i) => i.name));
-      toast.success("Order saved", { description: "public/assets/models/data.json" });
+      toast.success("Order saved", { description: "Firestore · models" });
       setDraft(null);
     } catch (error) {
       toast.error("Could not save order", {
@@ -176,8 +176,8 @@ export function AssetGallery({
             <h2 className="text-lg font-semibold tracking-tight">Models</h2>
             <p className="text-sm text-muted-foreground">
               {editing
-                ? `All ${items.length} models on one page — drag cards to arrange them, then save (stored in public/assets/models/data.json)`
-                : `${loading ? "Loading…" : `${items.length} in public/assets/models`} · click a card to open, or drop a .glb anywhere`}
+                ? `All ${items.length} models on one page — drag cards to arrange them, then save (stored in Firestore)`
+                : `${loading ? "Loading…" : `${items.length} in the library`} · click a card to open, or drop a .glb anywhere`}
             </p>
           </div>
 
@@ -331,7 +331,7 @@ function DeleteCardButton({ name, onDelete }: { name: string; onDelete: (name: s
       title="Delete this model?"
       description={
         <>
-          <span className="font-mono text-xs">{name}</span> moves to .trash/ with its thumbnail and animations. You
+          <span className="font-mono text-xs">{name}</span> goes to the trash with its thumbnail and animations. You
           can undo right after.
         </>
       }

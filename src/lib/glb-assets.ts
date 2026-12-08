@@ -1,31 +1,21 @@
 /**
- * Server-side GLB asset helpers shared by the Next.js API route and the CLI
- * (`npm run glb:download`). Node built-ins only, and erasable TypeScript syntax only,
- * so the CLI can run this file directly with Node's type stripping.
+ * Server-side GLB asset helpers shared by the Next.js API routes and the CLI
+ * (`npm run glb:download`). Files live in Cloud Storage for Firebase (layout: asset-paths.ts),
+ * indexed in Firestore ("models", see manifest-store.ts). Node built-ins only, and erasable
+ * TypeScript syntax only, so the CLI can run this file directly with Node's type stripping.
  */
 
 import { randomUUID } from "node:crypto";
-import { createWriteStream } from "node:fs";
-import { mkdir, open, readdir, rename, rm, rmdir, stat, writeFile } from "node:fs/promises";
+import { createWriteStream, openAsBlob } from "node:fs";
+import { open, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
-import { readManifest, syncManifest, upsertManifestEntry, writeManifest } from "./asset-manifest.ts";
-import { ANIMATIONS_FOLDER, assetId, MODELS_PATH, THUMBNAIL_FILE } from "./asset-paths.ts";
-
-/** public/assets/models — the model library (layout: see asset-paths.ts). */
-export const MODELS_DIR = path.join(process.cwd(), "public", ...MODELS_PATH.split("/"));
-
-/** A model's folder and the files in it. `name` is the .glb file name. */
-export function modelPaths(modelsDir: string, name: string) {
-  const folder = path.join(modelsDir, assetId(name));
-  return {
-    folder,
-    model: path.join(folder, name),
-    thumbnail: path.join(folder, THUMBNAIL_FILE),
-    animations: path.join(folder, ANIMATIONS_FOLDER),
-  };
-}
+import { parseManifestEntry, readManifest, upsertManifestEntry, type ManifestEntry, type ManifestStore } from "./asset-manifest.ts";
+import { assetId, storagePaths } from "./asset-paths.ts";
+import { uploadObject } from "./firebase-storage.ts";
+import { commit, getDocument } from "./firestore-rest.ts";
 
 export const MAX_GLB_BYTES = 1024 * 1024 * 1024; // 1 GB safety cap
 export const MAX_THUMBNAIL_BYTES = 5 * 1024 * 1024;
@@ -38,27 +28,32 @@ export type GlbInfo = {
   animations: number;
 };
 
+/** A library model as the browser sees it. */
 export type GlbAsset = {
   name: string;
   size: number;
   modified: string;
-  /** When it was added to the library (from data.json). */
+  /** When it was added to the library. */
   added: string;
   generator?: string;
-  /** mtime (ms) of an up-to-date thumbnail, or null if missing / older than the model. */
+  /** Download link of the .glb. */
+  url: string;
+  /** Download link of the gallery thumbnail, or null until one has been rendered. */
+  thumbnailUrl: string | null;
   thumbnailVersion: number | null;
 };
 
 export type AssetList = {
-  /** In data.json order. */
+  /** In gallery order. */
   assets: GlbAsset[];
-  /** Set when data.json couldn't be read; the list then falls back to newest first. */
+  /** Set when the library index couldn't be read. */
   manifestError: string | null;
 };
 
 export type DownloadResult = {
   fileName: string;
-  filePath: string;
+  /** Path of the model in the bucket. */
+  path: string;
   skipped: boolean;
   /** Why nothing was saved: the name already exists, or the same name was already downloading. */
   reason?: "exists" | "in-progress";
@@ -66,12 +61,40 @@ export type DownloadResult = {
 };
 
 export type DownloadOptions = {
-  /** The library folder (public/assets/models); the file goes into its own `<id>/` folder there. */
-  outDir: string;
   name?: string | null;
   force?: boolean;
+  /** The signed-in user's Firebase ID token (Storage + Firestore run as that user). */
+  idToken: string;
+  store: ManifestStore;
   onProgress?: (received: number, total: number) => void;
 };
+
+export const toGlbAsset = (entry: ManifestEntry): GlbAsset => ({
+  name: entry.name,
+  size: entry.size,
+  modified: entry.modified,
+  added: entry.added,
+  generator: entry.generator,
+  url: entry.url,
+  thumbnailUrl: entry.thumbnail?.url ?? null,
+  thumbnailVersion: entry.thumbnail?.version ?? null,
+});
+
+/** The library, in gallery order. */
+export async function listGlbAssets(store: ManifestStore): Promise<AssetList> {
+  try {
+    const { items } = await readManifest(store);
+    return { assets: items.map(toGlbAsset), manifestError: null };
+  } catch (error) {
+    return { assets: [], manifestError: (error as Error).message };
+  }
+}
+
+/** One library model by id (file name without .glb), or null. */
+export async function getGlbAsset(id: string, idToken: string): Promise<GlbAsset | null> {
+  const entry = parseManifestEntry(await getDocument("models", id, idToken));
+  return entry && toGlbAsset(entry);
+}
 
 /** Restrict to a plain file name: no directories, no traversal, no odd characters. */
 export function sanitizeFileName(raw: string): string {
@@ -123,12 +146,12 @@ export async function inspectGlb(file: string): Promise<GlbInfo> {
   }
 }
 
-/** Downloads running in this process, by target file path. */
+/** Downloads running in this process, by model name. */
 const inFlight = new Map<string, Promise<DownloadResult>>();
 
 /**
- * Download a .glb into `opts.outDir`. Duplicates are detected by file name (unless `force`):
- * - a file with that name already exists → skipped;
+ * Download a .glb into the library. Duplicates are detected by file name (unless `force`):
+ * - a model with that name is already listed → skipped;
  * - the same name is already being downloaded (another tab, a double submit) → waits, then skipped.
  */
 export async function downloadGlb(rawUrl: string, opts: DownloadOptions): Promise<DownloadResult> {
@@ -143,9 +166,9 @@ export async function downloadGlb(rawUrl: string, opts: DownloadOptions): Promis
   }
 
   const fileName = fileNameFor(url, opts.name);
-  const filePath = modelPaths(opts.outDir, fileName).model;
+  const objectPath = storagePaths(fileName).model;
 
-  const running = inFlight.get(filePath);
+  const running = inFlight.get(fileName);
   if (running) {
     const first = await running;
     return { ...first, skipped: true, reason: "in-progress", info: null };
@@ -153,21 +176,23 @@ export async function downloadGlb(rawUrl: string, opts: DownloadOptions): Promis
 
   // Registered synchronously (before any await), so a second request can't slip past the check.
   const job = (async (): Promise<DownloadResult> => {
-    if (!opts.force && (await fileExists(filePath))) {
-      return { fileName, filePath, skipped: true, reason: "exists", info: null };
+    if (!opts.force && (await isListed(fileName, opts.idToken))) {
+      return { fileName, path: objectPath, skipped: true, reason: "exists", info: null };
     }
     return runDownload(url, fileName, opts);
   })();
-  inFlight.set(filePath, job);
+  inFlight.set(fileName, job);
   try {
     return await job;
   } finally {
-    inFlight.delete(filePath);
+    inFlight.delete(fileName);
   }
 }
 
+const isListed = async (fileName: string, idToken: string) => (await getDocument("models", assetId(fileName), idToken)) !== null;
+
 async function runDownload(url: URL, fileName: string, opts: DownloadOptions): Promise<DownloadResult> {
-  const { folder, model: filePath } = modelPaths(opts.outDir, fileName);
+  const objectPath = storagePaths(fileName).model;
   const res = await fetch(url, { redirect: "follow" });
   if (!res.ok || !res.body) {
     const hint = res.status === 403 ? " — the signed link has probably expired" : "";
@@ -176,9 +201,8 @@ async function runDownload(url: URL, fileName: string, opts: DownloadOptions): P
   const total = Number(res.headers.get("content-length") ?? 0);
   if (total > MAX_GLB_BYTES) throw new Error("File is larger than 1 GB");
 
-  await mkdir(folder, { recursive: true });
-  // Unique temp name: two processes (dev server + CLI) never write into the same file.
-  const temp = `${filePath}.${randomUUID().slice(0, 8)}.part`;
+  // Checked on local disk first: only a verified file is ever uploaded.
+  const temp = path.join(tmpdir(), `studio3dr-${randomUUID()}.glb`);
   try {
     let received = 0;
     const body = Readable.fromWeb(res.body as import("node:stream/web").ReadableStream);
@@ -188,100 +212,40 @@ async function runDownload(url: URL, fileName: string, opts: DownloadOptions): P
       opts.onProgress?.(received, total);
     });
     await pipeline(body, createWriteStream(temp));
-
-    // Only a verified file ever gets the real name; failures leave nothing behind.
     const info = await inspectGlb(temp);
 
-    // Another process may have saved the same name meanwhile: keep that one.
-    if (!opts.force && (await fileExists(filePath))) {
-      await rm(temp, { force: true });
-      return { fileName, filePath, skipped: true, reason: "exists", info: null };
+    // Another tab or the CLI may have added the same name meanwhile: keep that one.
+    if (!opts.force && (await isListed(fileName, opts.idToken))) {
+      return { fileName, path: objectPath, skipped: true, reason: "exists", info: null };
     }
 
-    await rename(temp, filePath);
-    await upsertManifestEntry(opts.outDir, {
+    const object = await uploadObject(objectPath, await openAsBlob(temp), "model/gltf-binary", opts.idToken);
+    await upsertManifestEntry(opts.store, {
       name: fileName,
-      size: info.size,
+      size: object.size,
       added: new Date().toISOString(),
+      modified: object.updated,
+      url: object.url,
       generator: info.generator,
-    }).catch(() => {
-      // A broken data.json must not fail the download; the next listing reports it.
+      thumbnail: null, // a replaced model needs a new thumbnail
     });
-    return { fileName, filePath, skipped: false, info };
-  } catch (error) {
+    return { fileName, path: objectPath, skipped: false, info };
+  } finally {
     await rm(temp, { force: true });
-    await rmdir(folder).catch(() => {}); // only if the failed download left it empty
-    throw error;
   }
 }
 
-const fileExists = (file: string) =>
-  stat(file).then(
-    (s) => s.isFile(),
-    () => false,
-  );
-
 /**
- * List the models in `dir` (folders `<id>/` holding `<id>.glb`), ordered by data.json. With
- * `persist`, the manifest is rewritten when it is out of sync with the folder (new or deleted models).
+ * Store a rendered thumbnail for a listed model. The image is produced in the browser
+ * (see thumbnail-renderer.ts); only WebP/PNG is accepted.
  */
-export async function listGlbAssets(dir: string, { persist = false } = {}): Promise<AssetList> {
-  const entries = await readdir(dir, { withFileTypes: true }).catch(() => []);
-  const found = await Promise.all(
-    entries
-      .filter((e) => e.isDirectory() && !e.name.startsWith("."))
-      .map(async (e) => {
-        const name = `${e.name}.glb`;
-        const paths = modelPaths(dir, name);
-        const s = await stat(paths.model).catch(() => null);
-        if (!s?.isFile()) return null; // a folder without its model (half-deleted, or something else)
-        const thumb = await stat(paths.thumbnail).catch(() => null);
-        // A thumbnail older than its model (re-downloaded with --force) is treated as missing.
-        const thumbnailVersion = thumb && thumb.mtimeMs >= s.mtimeMs ? Math.round(thumb.mtimeMs) : null;
-        return { name, size: s.size, mtime: s.mtime, thumbnailVersion };
-      }),
-  );
-  const files = found.filter((f) => f !== null);
-
-  let manifestError: string | null = null;
-  let manifest = await readManifest(dir).catch((error: Error) => {
-    manifestError = error.message;
-    return null;
-  });
-
-  if (manifest) {
-    const synced = syncManifest(manifest, files);
-    manifest = synced.manifest;
-    if (synced.changed && persist) await writeManifest(dir, manifest).catch(() => {});
-  } else {
-    // Unreadable manifest: newest first, and leave the file alone so the user can fix it.
-    manifest = syncManifest({ version: 1, items: [] }, files).manifest;
-  }
-
-  const byName = new Map(files.map((f) => [f.name, f]));
-  const assets = manifest.items.map((entry): GlbAsset => {
-    const file = byName.get(entry.name)!;
-    return {
-      name: entry.name,
-      size: file.size,
-      modified: file.mtime.toISOString(),
-      added: entry.added,
-      generator: entry.generator,
-      thumbnailVersion: file.thumbnailVersion,
-    };
-  });
-  return { assets, manifestError };
-}
-
-/**
- * Store a rendered thumbnail for an existing model. The image is produced in the browser
- * (see thumbnail-renderer.ts); only WebP/PNG for a .glb that actually exists is accepted.
- */
-export async function saveThumbnail(dir: string, assetName: string, bytes: Uint8Array): Promise<number> {
+export async function saveThumbnail(
+  assetName: string,
+  bytes: Uint8Array,
+  idToken: string,
+): Promise<{ url: string; version: number }> {
   if (sanitizeFileName(assetName) !== assetName) throw new Error("Invalid asset name");
-  const paths = modelPaths(dir, assetName);
-  const model = await stat(paths.model).catch(() => null);
-  if (!model?.isFile()) throw new Error(`Unknown asset ${assetName}`);
+  if (!(await isListed(assetName, idToken))) throw new Error(`Unknown asset ${assetName}`);
   if (bytes.byteLength === 0 || bytes.byteLength > MAX_THUMBNAIL_BYTES) throw new Error("Thumbnail must be 1 byte–5 MB");
 
   const head = Buffer.from(bytes.subarray(0, 12));
@@ -289,9 +253,8 @@ export async function saveThumbnail(dir: string, assetName: string, bytes: Uint8
   const isPng = head.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
   if (!isWebp && !isPng) throw new Error("Thumbnail must be a WebP or PNG image");
 
-  const target = paths.thumbnail;
-  const temp = `${target}.part`;
-  await writeFile(temp, bytes);
-  await rename(temp, target);
-  return Math.round((await stat(target)).mtimeMs);
+  const object = await uploadObject(storagePaths(assetName).thumbnail, bytes, isWebp ? "image/webp" : "image/png", idToken);
+  const thumbnail = { url: object.url, version: Date.now() };
+  await commit([{ patch: { collection: "models", id: assetId(assetName), data: { thumbnail } } }], idToken);
+  return thumbnail;
 }

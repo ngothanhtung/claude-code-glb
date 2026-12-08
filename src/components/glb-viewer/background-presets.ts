@@ -7,9 +7,9 @@ import { presetBackground, setBackground, useBackground } from "./viewer-stores"
 export type { BackgroundPreset } from "@/lib/backgrounds";
 
 /**
- * The preset backgrounds (public/assets/backgrounds, ordered and named by backgrounds.json),
- * fetched each time a viewer mounts so edits to the folder or JSON show up without a rebuild.
- * Also reconciles the remembered preset: renamed → new name, removed → no background.
+ * The preset backgrounds (Storage assets/backgrounds, ordered and named in Firestore "backgrounds"),
+ * fetched each time a viewer mounts so new uploads or edits to the stored list show up without a rebuild.
+ * Also reconciles the remembered preset: renamed or re-uploaded → updated, removed → no background.
  */
 export function useBackgroundPresets(): BackgroundList | null {
   const [list, setList] = useState<BackgroundList | null>(null);
@@ -30,7 +30,7 @@ export function useBackgroundPresets(): BackgroundList | null {
     if (!list || list.manifestError || !background?.preset) return;
     const current = list.items.find((p) => p.file === background.preset);
     if (!current) setBackground(null);
-    else if (current.name !== background.name) setBackground(presetBackground(current));
+    else if (current.name !== background.name || current.url !== background.source) setBackground(presetBackground(current));
   }, [list, background]);
 
   return list;
