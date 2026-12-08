@@ -2,10 +2,16 @@
   "version": 1,
   "items": [
     {
-      "name": "tripo_rigging_e129e427-c0d7-47c6-b753-816e7c986818_meshopt.glb",
-      "size": 13317164,
-      "added": "2026-12-08T07:23:08.448Z",
-      "generator": "gltfpack 0.23"
+      "name": "tripo_pbr_model_961b8185-12d1-4c6a-833b-7c45baf0b841_meshopt.glb",
+      "size": 34429408,
+      "added": "2026-12-08T09:18:44.589Z",
+      "generator": "gltfpack 1.2"
+    },
+    {
+      "name": "tripo_pbr_model_c5b9a20b-2c85-45a9-b0af-d37c7bf8caae_meshopt.glb",
+      "size": 40360548,
+      "added": "2026-12-08T07:42:38.085Z",
+      "generator": "gltfpack 1.2"
     },
     {
       "name": "tripo_rigging_bcf8b537-9d81-4b32-a621-c51302d06d09_meshopt_bones.glb",
@@ -23,18 +29,6 @@
       "name": "tripo_rigging_fc2305d5-5a0b-4774-9e7d-147b757eaf83_meshopt.glb",
       "size": 6083764,
       "added": "2026-12-08T04:09:47.843Z",
-      "generator": "gltfpack 1.2"
-    },
-    {
-      "name": "tripo_pbr_model_067a7576-3b4e-4fa0-8756-c01716bc0fdd_meshopt.glb",
-      "size": 32066628,
-      "added": "2026-12-08T05:20:29.748Z",
-      "generator": "gltfpack 1.2"
-    },
-    {
-      "name": "tripo_pbr_model_b9f0df46-1caf-4ff1-a51b-c666df69517c_meshopt.glb",
-      "size": 35470036,
-      "added": "2026-12-08T05:19:30.257Z",
       "generator": "gltfpack 1.2"
     },
     {
@@ -84,6 +78,12 @@
       "size": 40148316,
       "added": "2026-12-08T05:02:38.519Z",
       "generator": "gltfpack 1.2"
+    },
+    {
+      "name": "tripo_rigging_e129e427-c0d7-47c6-b753-816e7c986818_meshopt.glb",
+      "size": 13317164,
+      "added": "2026-12-08T07:23:08.448Z",
+      "generator": "gltfpack 0.23"
     },
     {
       "name": "tripo_pbr_model_0e5ea326-71e6-4b46-9113-f2350a170ee5_meshopt.glb",
