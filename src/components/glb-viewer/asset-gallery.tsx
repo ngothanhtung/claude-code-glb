@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState, type PointerEvent } from "react";
+import { useEffect, useMemo, useState, type PointerEvent } from "react";
 import {
   closestCenter,
   DndContext,
@@ -10,14 +10,22 @@ import {
   useSensors,
   type DragEndEvent,
 } from "@dnd-kit/core";
-import { arrayMove, rectSortingStrategy, SortableContext, sortableKeyboardCoordinates, useSortable } from "@dnd-kit/sortable";
+import {
+  arrayMove,
+  rectSortingStrategy,
+  SortableContext,
+  sortableKeyboardCoordinates,
+  useSortable,
+} from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { ArrowDownUp, CalendarArrowDown, Check, FileBox, GripVertical, Loader2, Rotate3d } from "lucide-react";
+import { ArrowDownUp, CalendarArrowDown, Check, FileBox, GripVertical, Loader2, Rotate3d, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { modelHref } from "@/lib/asset-paths";
 import { cn } from "cn";
+import { PAGE_SIZE, pageCountFor } from "./gallery-location";
+import { GalleryPagination } from "./gallery-pagination";
 import type { AssetItem } from "./use-assets";
 
 /**
@@ -77,15 +85,21 @@ function ThumbImage({ src }: { src: string }) {
 type AssetGalleryProps = {
   items: AssetItem[];
   loading: boolean;
+  /** 1-based page to show (clamped to the last page). */
+  page: number;
+  onPageChange: (page: number) => void;
   /** Persist a new order to data.json. Omit to hide reordering (e.g. in production). */
   onSaveOrder?: (order: string[]) => Promise<void>;
+  /** Delete a model (two-click confirm on each card). Omit to hide (e.g. in production). */
+  onDelete?: (name: string) => void;
 };
 
 /**
- * Full-width card wall in data.json order. "Reorder" switches to drag-and-drop mode
- * (mouse, touch or keyboard: focus a card, Space, arrows, Space); "Save order" writes data.json.
+ * Full-width card wall in data.json order, PAGE_SIZE cards per page. "Reorder" switches to
+ * drag-and-drop mode over every model at once, so cards can move across pages (mouse, touch or
+ * keyboard: focus a card, Space, arrows, Space); "Save order" writes data.json.
  */
-export function AssetGallery({ items, loading, onSaveOrder }: AssetGalleryProps) {
+export function AssetGallery({ items, loading, page, onPageChange, onSaveOrder, onDelete }: AssetGalleryProps) {
   const pending = items.filter((i) => i.thumbnailState === "queued" || i.thumbnailState === "rendering").length;
 
   /** Working order while reordering; null when not in reorder mode. */
@@ -98,16 +112,19 @@ export function AssetGallery({ items, loading, onSaveOrder }: AssetGalleryProps)
     if (!draft) return items;
     const byName = new Map(items.map((i) => [i.name, i]));
     const inDraft = new Set(draft);
-    return [
-      ...draft.flatMap((name) => byName.get(name) ?? []),
-      ...items.filter((i) => !inDraft.has(i.name)),
-    ];
+    return [...draft.flatMap((name) => byName.get(name) ?? []), ...items.filter((i) => !inDraft.has(i.name))];
   }, [items, draft]);
   const dirty = editing && ordered.some((item, i) => item.name !== items[i]?.name);
 
+  const pageCount = pageCountFor(items.length);
+  const current = Math.min(page, pageCount);
+  const visible = items.slice((current - 1) * PAGE_SIZE, current * PAGE_SIZE);
+
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
-    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
+    useSensor(KeyboardSensor, {
+      coordinateGetter: sortableKeyboardCoordinates,
+    }),
   );
 
   const onDragEnd = ({ active, over }: DragEndEvent) => {
@@ -124,7 +141,9 @@ export function AssetGallery({ items, loading, onSaveOrder }: AssetGalleryProps)
       toast.success("Order saved", { description: "public/assets/data.json" });
       setDraft(null);
     } catch (error) {
-      toast.error("Could not save order", { description: (error as Error).message });
+      toast.error("Could not save order", {
+        description: (error as Error).message,
+      });
     } finally {
       setSaving(false);
     }
@@ -142,7 +161,7 @@ export function AssetGallery({ items, loading, onSaveOrder }: AssetGalleryProps)
             <h2 className="text-lg font-semibold tracking-tight">Models</h2>
             <p className="text-sm text-muted-foreground">
               {editing
-                ? "Drag cards to arrange them, then save — the order is stored in public/assets/data.json"
+                ? `All ${items.length} models on one page — drag cards to arrange them, then save (stored in public/assets/data.json)`
                 : `${loading ? "Loading…" : `${items.length} in public/assets`} · click a card to open, or drop a .glb anywhere`}
             </p>
           </div>
@@ -200,10 +219,14 @@ export function AssetGallery({ items, loading, onSaveOrder }: AssetGalleryProps)
                 <div key={i} className="aspect-[3/4] animate-pulse rounded-xl bg-muted/40" />
               ))}
 
-            {items.map((item, index) => (
-              <GalleryCard key={item.name} item={item} index={index} />
+            {visible.map((item, index) => (
+              <GalleryCard key={item.name} item={item} index={index} onDelete={onDelete} />
             ))}
           </div>
+        )}
+
+        {!editing && !loading && (
+          <GalleryPagination page={current} pageCount={pageCount} total={items.length} onNavigate={onPageChange} />
         )}
       </div>
     </div>
@@ -221,7 +244,7 @@ const TILT = 3;
  * ThumbImage), and the card lifts, tilts a little and picks up a soft cursor-following
  * highlight. Motion is skipped with prefers-reduced-motion.
  */
-function GalleryCard({ item, index }: { item: AssetItem; index: number }) {
+function GalleryCard({ item, index, onDelete }: { item: AssetItem; index: number; onDelete?: (name: string) => void }) {
   const onPointerMove = (e: PointerEvent<HTMLAnchorElement>) => {
     if (e.pointerType !== "mouse") return;
     const el = e.currentTarget;
@@ -241,33 +264,67 @@ function GalleryCard({ item, index }: { item: AssetItem; index: number }) {
   };
 
   return (
-    // A real link: the model page has its own URL (refresh-safe, middle-click opens a new tab).
-    <Link
-      href={modelHref(item.name)}
-      onPointerMove={onPointerMove}
-      onPointerLeave={onPointerLeave}
-      aria-label={`Open ${item.name}`}
-      title={item.name}
+    // The wrapper is the hover group, so the delete button (a sibling: no buttons inside a link)
+    // keeps the card in its hover state.
+    <div
       // Stagger the first rows only, so long lists don't keep animating in.
       style={{ animationDelay: `${Math.min(index, 16) * 35}ms` }}
-      className="group relative block rounded-xl text-left outline-none perspective-[1000px] fill-mode-both motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-4 motion-safe:duration-500"
+      className="group relative fill-mode-both motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-4 motion-safe:duration-500"
     >
-      <div className="relative overflow-hidden rounded-xl ring-1 ring-white/5 transition-[translate,scale,transform,box-shadow] duration-300 ease-out transform-[rotateX(var(--rx,0deg))_rotateY(var(--ry,0deg))] group-hover:shadow-[0_22px_45px_-18px_rgb(0_0_0/0.9),0_0_0_1px_rgb(255_255_255/0.14)] group-focus-visible:ring-2 group-focus-visible:ring-ring motion-safe:group-hover:-translate-y-1.5 motion-safe:group-active:scale-[0.98]">
-        <AssetThumb item={item} className="aspect-[3/4]" />
-        {/* Soft highlight that follows the cursor. */}
-        <div
-          aria-hidden
-          className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_var(--mx,50%)_var(--my,30%),rgb(255_244_230/0.12),transparent_55%)] opacity-0 transition-opacity duration-300 group-hover:opacity-100"
-        />
-        {/* "Opens in 3D" hint. */}
-        <span
-          aria-hidden
-          className="absolute right-2.5 bottom-2.5 flex size-8 translate-y-1 items-center justify-center rounded-full bg-black/55 text-white/90 opacity-0 ring-1 ring-white/15 backdrop-blur transition-[opacity,translate] duration-300 group-hover:translate-y-0 group-hover:opacity-100 group-focus-visible:translate-y-0 group-focus-visible:opacity-100"
-        >
-          <Rotate3d className="size-4" />
-        </span>
-      </div>
-    </Link>
+      {/* A real link: the model page has its own URL (refresh-safe, middle-click opens a new tab). */}
+      <Link
+        href={modelHref(item.name)}
+        onPointerMove={onPointerMove}
+        onPointerLeave={onPointerLeave}
+        aria-label={`Open ${item.name}`}
+        title={item.name}
+        className="relative block rounded-xl text-left outline-none perspective-[1000px]"
+      >
+        <div className="relative overflow-hidden rounded-xl ring-1 ring-white/5 transition-[translate,scale,transform,box-shadow] duration-300 ease-out transform-[rotateX(var(--rx,0deg))_rotateY(var(--ry,0deg))] group-hover:shadow-[0_22px_45px_-18px_rgb(0_0_0/0.9),0_0_0_1px_rgb(255_255_255/0.14)] group-has-focus-visible:ring-2 group-has-focus-visible:ring-ring motion-safe:group-hover:-translate-y-1.5 motion-safe:group-active:scale-[0.98]">
+          <AssetThumb item={item} className="aspect-[3/4]" />
+          {/* Soft highlight that follows the cursor. */}
+          <div
+            aria-hidden
+            className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_var(--mx,50%)_var(--my,30%),rgb(255_244_230/0.12),transparent_55%)] opacity-0 transition-opacity duration-300 group-hover:opacity-100"
+          />
+          {/* "Opens in 3D" hint. */}
+          <span
+            aria-hidden
+            className="absolute right-2.5 bottom-2.5 flex size-8 translate-y-1 items-center justify-center rounded-full bg-black/55 text-white/90 opacity-0 ring-1 ring-white/15 backdrop-blur transition-[opacity,translate] duration-300 group-hover:translate-y-0 group-hover:opacity-100 group-has-focus-visible:translate-y-0 group-has-focus-visible:opacity-100"
+          >
+            <Rotate3d className="size-4" />
+          </span>
+        </div>
+      </Link>
+      {onDelete && <DeleteCardButton name={item.name} onDelete={onDelete} />}
+    </div>
+  );
+}
+
+/** Trash button on a card: the first click arms it ("Delete?"), the second deletes. */
+function DeleteCardButton({ name, onDelete }: { name: string; onDelete: (name: string) => void }) {
+  const [armed, setArmed] = useState(false);
+  // Disarm on its own after a moment, so a stray click later can't delete.
+  useEffect(() => {
+    if (!armed) return;
+    const timer = setTimeout(() => setArmed(false), 3000);
+    return () => clearTimeout(timer);
+  }, [armed]);
+
+  return (
+    <button
+      type="button"
+      onClick={() => (armed ? onDelete(name) : setArmed(true))}
+      onPointerLeave={() => setArmed(false)}
+      onBlur={() => setArmed(false)}
+      aria-label={armed ? `Confirm delete ${name}` : `Delete ${name}`}
+      title={armed ? "Click again to delete" : "Delete model"}
+      data-armed={armed || undefined}
+      className="absolute top-2.5 right-2.5 z-10 flex h-8 min-w-8 items-center justify-center gap-1.5 rounded-full bg-black/55 px-2 text-xs font-medium text-white/80 opacity-0 ring-1 ring-white/15 backdrop-blur transition-[opacity,translate,background-color,color] duration-300 outline-none group-hover:opacity-100 hover:text-white focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring motion-safe:group-hover:-translate-y-1.5 data-armed:bg-destructive data-armed:text-white data-armed:opacity-100"
+    >
+      <Trash2 className="size-3.5" />
+      {armed && <span>Delete?</span>}
+    </button>
   );
 }
 

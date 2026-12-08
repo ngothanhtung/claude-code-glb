@@ -1,6 +1,8 @@
 import path from "node:path";
 import { connection, NextResponse } from "next/server";
+import { ANIMATIONS_DIR } from "@/lib/animation-library";
 import { reorderManifest } from "@/lib/asset-manifest";
+import { trashAsset } from "@/lib/asset-trash";
 import { downloadGlb, listGlbAssets } from "@/lib/glb-assets";
 
 const ASSETS_DIR = path.join(process.cwd(), "public", "assets");
@@ -72,6 +74,24 @@ export async function POST(request: Request) {
       reason: result.reason ?? null,
       info: result.info,
     });
+  } catch (error) {
+    return NextResponse.json({ error: (error as Error).message }, { status: 400 });
+  }
+}
+
+/**
+ * Delete a model: DELETE /api/assets?name=<model.glb>. Reversible — the model, its thumbnail
+ * and its own animations move to .trash/ (see asset-trash.ts) → { trashId } for
+ * POST /api/assets/restore. Development only.
+ */
+export async function DELETE(request: Request) {
+  if (!DEV) {
+    return NextResponse.json({ error: "Deleting is only available in development (npm run dev)." }, { status: 403 });
+  }
+  const name = new URL(request.url).searchParams.get("name");
+  if (!name) return NextResponse.json({ error: "Missing name" }, { status: 400 });
+  try {
+    return NextResponse.json(await trashAsset(ASSETS_DIR, ANIMATIONS_DIR, name));
   } catch (error) {
     return NextResponse.json({ error: (error as Error).message }, { status: 400 });
   }

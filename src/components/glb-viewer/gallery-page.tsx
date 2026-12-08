@@ -1,19 +1,52 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
+import { useSearchParams } from "next/navigation";
 import { toast } from "sonner";
 import { AssetGallery } from "./asset-gallery";
 import { DropOverlay, EmptyState } from "./empty-state";
+import { galleryHref, pageCountFor, parsePage, rememberGalleryHref } from "./gallery-location";
 import { useAssets } from "./use-assets";
+import { useDeleteAsset } from "./use-delete-asset";
 import { useFileDrop } from "./use-file-drop";
 import { useOpenLocalModel } from "./use-open-local-model";
 
 const SCROLL_KEY = "glb-viewer:gallery-scroll";
 
-/** `/` — the model library. */
+/**
+ * `/` — the model library, paged with `?page=N` (refresh-safe; the viewer's Close returns here).
+ * Reads the URL, so render it inside <Suspense> (see GalleryFallback).
+ */
 export function GalleryPage() {
   const { items, loading, saveOrder } = useAssets();
+
+  const searchParams = useSearchParams();
+  const requested = parsePage(searchParams.get("page"));
+  // Until the list arrives there is nothing to clamp against.
+  const page = loading ? requested : Math.min(requested, pageCountFor(items.length));
+
+  // Paging only re-slices the loaded list: update the URL without a route navigation.
+  // useSearchParams catches up in a transition, so scroll once the new page has rendered.
+  const scrollToTop = useRef(false);
+  const goToPage = (next: number) => {
+    scrollToTop.current = true;
+    window.history.pushState(null, "", galleryHref(next));
+  };
+  useEffect(() => {
+    if (!scrollToTop.current) return;
+    scrollToTop.current = false;
+    window.scrollTo({ top: 0, behavior: "instant" });
+  }, [page]);
+
+  // Canonical URL (page past the end → last page, ?page=1 or junk → /), remembered for Close.
+  useEffect(() => {
+    if (loading) return;
+    const href = galleryHref(page);
+    if (`${window.location.pathname}${window.location.search}` !== href) window.history.replaceState(null, "", href);
+    rememberGalleryHref(href);
+  }, [loading, page]);
   const { open, pick } = useOpenLocalModel();
+  const deleteAsset = useDeleteAsset();
   const { dragging, handlers } = useFileDrop((file) => {
     if (file.type.startsWith("image/")) {
       toast.info("Open a model first", { description: "Images can be dropped onto the viewer as a background." });
@@ -47,8 +80,11 @@ export function GalleryPage() {
         <AssetGallery
           items={items}
           loading={loading}
+          page={page}
+          onPageChange={goToPage}
           // data.json can only be written by the dev server (public/ is read-only once deployed).
           onSaveOrder={process.env.NODE_ENV !== "production" ? saveOrder : undefined}
+          onDelete={process.env.NODE_ENV !== "production" ? (name) => void deleteAsset(name) : undefined}
         />
       ) : (
         <EmptyState
@@ -58,6 +94,15 @@ export function GalleryPage() {
         />
       )}
       {dragging && <DropOverlay fixed>Drop a .glb to preview it</DropOverlay>}
+    </main>
+  );
+}
+
+/** Static shell while the URL (page number) is read on the client. */
+export function GalleryFallback() {
+  return (
+    <main className="relative flex flex-1 flex-col">
+      <AssetGallery items={[]} loading page={1} onPageChange={() => {}} />
     </main>
   );
 }

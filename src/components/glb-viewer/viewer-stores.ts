@@ -5,7 +5,7 @@ import { useSyncExternalStore } from "react";
 /**
  * Session-wide client state that must survive client-side navigation between pages
  * (a page's own React state is dropped when the route changes). Blob URLs can't survive
- * a full reload, so these reset on refresh by design.
+ * a full reload, so these reset on refresh by design (a preset background is the exception).
  */
 function createStore<T>(initial: T) {
   let value = initial;
@@ -30,14 +30,47 @@ const revokeLater = (url: string) => setTimeout(() => URL.revokeObjectURL(url), 
 
 /* ---------- background image (shown behind the canvas, kept while switching models) ---------- */
 
-export type Background = { name: string; url: string };
+/**
+ * `preset` is the file name of a preset from public/assets/backgrounds (see backgrounds.json);
+ * a preset choice is remembered across reloads. Without it, `url` is a blob URL of an image the
+ * user picked, which only lives for the session.
+ */
+export type Background = { name: string; url: string; preset?: string };
 
-const backgroundStore = createStore<Background | null>(null);
+const BACKGROUND_KEY = "glb-viewer:background";
+
+/** The optimized (resized, WebP/AVIF) copy of a preset, big enough to cover a 4K stage. */
+export const presetBackgroundUrl = (url: string) => `/_next/image?url=${encodeURIComponent(url)}&w=3840&q=75`;
+
+export const presetBackground = (preset: { file: string; name: string; url: string }): Background => ({
+  name: preset.name,
+  url: presetBackgroundUrl(preset.url),
+  preset: preset.file,
+});
+
+function readSavedBackground(): Background | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const saved = JSON.parse(localStorage.getItem(BACKGROUND_KEY) ?? "null");
+    if (typeof saved?.file !== "string" || typeof saved?.name !== "string") return null;
+    return presetBackground({ ...saved, url: `/assets/backgrounds/${encodeURIComponent(saved.file)}` });
+  } catch {
+    return null;
+  }
+}
+
+const backgroundStore = createStore<Background | null>(readSavedBackground());
 
 export function setBackground(next: Background | null) {
   const prev = backgroundStore.get();
-  if (prev && prev.url !== next?.url) revokeLater(prev.url);
+  if (prev?.url.startsWith("blob:") && prev.url !== next?.url) revokeLater(prev.url);
   backgroundStore.set(next);
+  try {
+    if (next?.preset) localStorage.setItem(BACKGROUND_KEY, JSON.stringify({ file: next.preset, name: next.name }));
+    else localStorage.removeItem(BACKGROUND_KEY);
+  } catch {
+    // storage unavailable (private mode): the choice just isn't remembered
+  }
 }
 
 export const useBackground = () => useSyncExternalStore(backgroundStore.subscribe, backgroundStore.get, () => null);

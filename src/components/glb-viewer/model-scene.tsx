@@ -14,6 +14,8 @@ import type { FrontAxis } from "@/lib/asset-paths";
 import { FreeOrbitControls } from "./free-orbit-controls";
 import { LIGHTING, type LightingId } from "./lighting";
 import { createClayMatcap } from "./clay-matcap";
+import { findRig } from "./tripo-rig";
+import { captureRigRest, libraryKey, retargetMotion, type LibraryMotion } from "./motion-library";
 import type { ModelStats, ViewerSettings } from "./types";
 
 type ModelSceneProps = {
@@ -23,8 +25,13 @@ type ModelSceneProps = {
   /** A user background image sits behind the (transparent) canvas: hide the grid. */
   hasBackground: boolean;
   settings: ViewerSettings;
+  /** Clip name from the file, or `library:<id>` for one from the character's motion library. */
   activeAnimation: string | null;
   playing: boolean;
+  /** Draw the rig's bones over the model. */
+  showSkeleton: boolean;
+  /** Motion-library clips for this model (null while loading), retargeted onto its rig. */
+  library: LibraryMotion[] | null;
   resetSignal: number;
   onLoaded: (stats: ModelStats) => void;
   onError: (error: Error) => void;
@@ -41,6 +48,8 @@ export default function ModelScene({
   settings,
   activeAnimation,
   playing,
+  showSkeleton,
+  library,
   resetSignal,
   onLoaded,
   onError,
@@ -76,6 +85,8 @@ export default function ModelScene({
             clay={settings.clay}
             activeAnimation={activeAnimation}
             playing={playing}
+            showSkeleton={showSkeleton}
+            library={library}
             onLoaded={onLoaded}
             onFrame={setFrame}
           />
@@ -167,6 +178,8 @@ type ModelProps = {
   clay: boolean;
   activeAnimation: string | null;
   playing: boolean;
+  showSkeleton: boolean;
+  library: LibraryMotion[] | null;
   onLoaded: (stats: ModelStats) => void;
   onFrame: (frame: Frame) => void;
 };
@@ -174,9 +187,25 @@ type ModelProps = {
 /** Every model is scaled to ~2 units, stood on the floor (y = 0) and centered on its pivot. */
 const NORMALIZED_SIZE = 2;
 
-function NormalizedModel({ url, clay, activeAnimation, playing, onLoaded, onFrame }: ModelProps) {
+function NormalizedModel({ url, clay, activeAnimation, playing, showSkeleton, library, onLoaded, onFrame }: ModelProps) {
   const { scene, animations } = useGLTF(url);
-  const { actions, mixer } = useAnimations(animations, scene);
+  // Clips in the file, plus the character's motion library (public/animations/<id>), which
+  // arrives asynchronously; the rest pose it's mapped onto is captured now, on the first
+  // render, while the model is still unposed.
+  const rigRest = useMemo(() => captureRigRest(scene), [scene]);
+  // Selection key (`library:walk`) → current clip name (which also carries the file version).
+  const libraryClips = useMemo(
+    () =>
+      library && rigRest
+        ? library.map((motion) => ({ key: libraryKey(motion.id), clip: retargetMotion(motion, rigRest) }))
+        : [],
+    [library, rigRest],
+  );
+  const clips = useMemo(
+    () => [...animations, ...libraryClips.map((l) => l.clip)],
+    [animations, libraryClips],
+  );
+  const { actions, mixer } = useAnimations(clips, scene);
   const maxAnisotropy = useThree((s) => s.gl.capabilities.getMaxAnisotropy());
 
   // Anisotropic filtering keeps textures crisp on surfaces seen at grazing angles
@@ -206,8 +235,8 @@ function NormalizedModel({ url, clay, activeAnimation, playing, onLoaded, onFram
   }, [stats, onLoaded]);
 
   useEffect(() => {
-    onFrame({ ...layout.frame, animated: animations.length > 0 });
-  }, [layout, animations, onFrame]);
+    onFrame({ ...layout.frame, animated: clips.length > 0 });
+  }, [layout, clips, onFrame]);
 
   // Clay view: swap every mesh to one plain gray material; restore the originals when off.
   const clayMaterial = useMemo(
@@ -250,8 +279,9 @@ function NormalizedModel({ url, clay, activeAnimation, playing, onLoaded, onFram
 
   useEffect(() => {
     Object.values(actions).forEach((a) => a?.stop());
-    if (activeAnimation) actions[activeAnimation]?.reset().fadeIn(0.2).play();
-  }, [actions, activeAnimation]);
+    const clipName = libraryClips.find((l) => l.key === activeAnimation)?.clip.name ?? activeAnimation;
+    if (clipName) actions[clipName]?.reset().fadeIn(0.2).play();
+  }, [actions, activeAnimation, libraryClips]);
 
   useEffect(() => {
     // AnimationMixer is an imperative three.js object; pausing = zero time scale.
@@ -260,12 +290,66 @@ function NormalizedModel({ url, clay, activeAnimation, playing, onLoaded, onFram
   }, [mixer, playing]);
 
   return (
-    <group scale={layout.scale}>
-      <group position={layout.offset}>
-        <primitive object={scene} />
+    <>
+      <group scale={layout.scale}>
+        <group position={layout.offset}>
+          <primitive object={scene} />
+        </group>
       </group>
-    </group>
+      {showSkeleton && stats.bones > 0 && <SkeletonOverlay root={scene} />}
+    </>
   );
+}
+
+const JOINT_COLOR = new THREE.Color("#fbbf24");
+const BONE_COLOR = new THREE.Color("#7dd3fc");
+
+/**
+ * Bones drawn on top of the mesh (no depth test): lines between joints plus a dot per joint,
+ * since WebGL lines are always 1 px. Lives in world space at the scene root — SkeletonHelper
+ * reads the bones' world matrices, which already include the normalizing transform.
+ */
+function SkeletonOverlay({ root }: { root: THREE.Object3D }) {
+  const scene = useThree((s) => s.scene);
+
+  const overlay = useMemo(() => {
+    const lines = new THREE.SkeletonHelper(root);
+    lines.setColors(BONE_COLOR, BONE_COLOR);
+    lines.renderOrder = 999;
+    const bones = lines.bones;
+    const joints = new THREE.Points(
+      new THREE.BufferGeometry().setAttribute("position", new THREE.BufferAttribute(new Float32Array(bones.length * 3), 3)),
+      new THREE.PointsMaterial({ color: JOINT_COLOR, size: 5, sizeAttenuation: false, depthTest: false, transparent: true }),
+    );
+    joints.renderOrder = 1000;
+    joints.frustumCulled = false;
+    return { lines, joints, bones };
+  }, [root]);
+
+  useEffect(() => {
+    const { lines, joints } = overlay;
+    scene.add(lines, joints);
+    return () => {
+      scene.remove(lines, joints);
+      lines.dispose();
+      joints.geometry.dispose();
+      (joints.material as THREE.Material).dispose();
+    };
+  }, [scene, overlay]);
+
+  const point = useMemo(() => new THREE.Vector3(), []);
+  useFrame(() => {
+    const position = overlay.joints.geometry.attributes.position as THREE.BufferAttribute;
+    overlay.bones.forEach((bone, i) => {
+      point.setFromMatrixPosition(bone.matrixWorld);
+      position.setXYZ(i, point.x, point.y, point.z);
+    });
+    // Imperative three.js buffer, re-uploaded every frame while the overlay is shown.
+    // eslint-disable-next-line react-hooks/immutability
+    position.needsUpdate = true;
+  });
+
+  return null;
 }
 
 /**
@@ -367,6 +451,11 @@ function computeStats(scene: THREE.Object3D, animations: THREE.AnimationClip[]):
     });
   });
 
+  const bones = new Set<THREE.Bone>();
+  scene.traverse((obj) => {
+    if (obj instanceof THREE.SkinnedMesh) obj.skeleton.bones.forEach((b) => bones.add(b));
+  });
+
   const box = new THREE.Box3().setFromObject(scene);
   const size = box.isEmpty() ? new THREE.Vector3() : box.getSize(new THREE.Vector3());
 
@@ -377,6 +466,8 @@ function computeStats(scene: THREE.Object3D, animations: THREE.AnimationClip[]):
     triangles: Math.round(triangles),
     textures: textures.size,
     animations: animations.map((a) => a.name),
+    bones: bones.size,
+    tripoRig: findRig(scene) !== null,
     size: { x: size.x, y: size.y, z: size.z },
   };
 }

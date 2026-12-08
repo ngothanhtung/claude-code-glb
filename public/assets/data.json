@@ -2,6 +2,24 @@
   "version": 1,
   "items": [
     {
+      "name": "tripo_rigging_ccb26dac-d3eb-4da4-ac24-fda9f451c173_meshopt.glb",
+      "size": 4393628,
+      "added": "2026-12-08T04:11:00.979Z",
+      "generator": "gltfpack 1.2"
+    },
+    {
+      "name": "tripo_rigging_fc2305d5-5a0b-4774-9e7d-147b757eaf83_meshopt.glb",
+      "size": 6083764,
+      "added": "2026-12-08T04:09:47.843Z",
+      "generator": "gltfpack 1.2"
+    },
+    {
+      "name": "tripo_rigging_bcf8b537-9d81-4b32-a621-c51302d06d09_meshopt.glb",
+      "size": 5833020,
+      "added": "2026-12-08T02:12:22.226Z",
+      "generator": "gltfpack 1.2"
+    },
+    {
       "name": "tripo_pbr_model_0e5ea326-71e6-4b46-9113-f2350a170ee5_meshopt.glb",
       "size": 30245248,
       "added": "2026-12-07T20:49:08.234Z",

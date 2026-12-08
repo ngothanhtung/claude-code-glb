@@ -10,6 +10,8 @@ export type ViewerSettings = {
   /** Degrees around the Y axis */
   envRotation: number;
   lighting: LightingId;
+  /** Model info panel expanded (collapsed shows only the name and a one-line summary). */
+  infoExpanded: boolean;
 };
 
 export type ModelStats = {
@@ -18,7 +20,12 @@ export type ModelStats = {
   vertices: number;
   triangles: number;
   textures: number;
+  /** Clips stored in the file. */
   animations: string[];
+  /** Bones in the model's skeleton(s); 0 when it isn't rigged. */
+  bones: number;
+  /** Carries a Tripo rig: animations from the character's motion library can play on it. */
+  tripoRig: boolean;
   size: { x: number; y: number; z: number };
 };
 
@@ -30,4 +37,5 @@ export const DEFAULT_SETTINGS: ViewerSettings = {
   envIntensity: 1,
   envRotation: 0,
   lighting: "studio",
+  infoExpanded: false,
 };

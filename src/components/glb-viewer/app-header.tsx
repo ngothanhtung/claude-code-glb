@@ -8,6 +8,7 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import { assetNameFromId, modelHref } from "@/lib/asset-paths";
 import { AssetDownloadForm } from "./asset-download-form";
+import { useGalleryHref } from "./gallery-location";
 import { LOCAL_ROUTE, useOpenLocalModel } from "./use-open-local-model";
 import { useLocalModel } from "./viewer-stores";
 
@@ -22,6 +23,7 @@ export function AppHeader() {
   const router = useRouter();
   const { pick } = useOpenLocalModel();
   const localModel = useLocalModel();
+  const galleryHref = useGalleryHref();
 
   // Downloads outlive the render that started them: decide with the route at completion time.
   const pathnameRef = useRef(pathname);
@@ -62,7 +64,8 @@ export function AppHeader() {
           className="hidden w-80 md:flex lg:w-96"
         />
         {pathname !== "/" && (
-          <Link href="/" className={buttonVariants({ variant: "ghost", size: "sm" })}>
+          // Back to the gallery page the model was opened from.
+          <Link href={galleryHref} className={buttonVariants({ variant: "ghost", size: "sm" })}>
             <X />
             Close
           </Link>

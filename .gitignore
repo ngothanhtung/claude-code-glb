@@ -44,3 +44,8 @@ next-env.d.ts
 /public/assets/*.glb
 /public/assets/*.part
 /public/assets/thumbs/
+/public/animations/**/*.glb
+/public/animations/**/*.part
+
+# deleted models (restorable from the viewer; empty by hand)
+/.trash/
