@@ -40,6 +40,9 @@ import { useDeleteAsset } from "./use-delete-asset";
 import { useRemoveMotion } from "./use-remove-motion";
 import { ConfirmDelete } from "./confirm-delete";
 import { isLayer, libraryKey, useMotionLibrary } from "./motion-library";
+import { AnimationTimeline } from "./animation-timeline";
+import { STAGE_BAR, StageButton } from "./stage-button";
+import type { LoopMode, PlaybackHandle } from "./playback";
 import {
   Select,
   SelectContent,
@@ -112,6 +115,13 @@ export default function ModelViewer({ model, onDropModel }: ModelViewerProps) {
   const [settings, setSettings] = useViewerSettings();
   const [activeAnimation, setActiveAnimation] = useState<string | null>(null);
   const [playing, setPlaying] = useState(true);
+  const [speed, setSpeed] = useState(1);
+  const [loop, setLoop] = useState<LoopMode>("repeat");
+  const playbackRef = useRef<PlaybackHandle | null>(null);
+  const handlePlaybackReady = useCallback((handle: PlaybackHandle) => {
+    playbackRef.current = handle;
+  }, []);
+  const handleAnimationFinished = useCallback(() => setPlaying(false), []);
   const [showSkeleton, setShowSkeleton] = useState(false);
   // The character's own animations (library models with a Tripo rig only). None added → no list.
   const characterId = model.source === "asset" ? assetId(model.name) : null;
@@ -177,6 +187,9 @@ export default function ModelViewer({ model, onDropModel }: ModelViewerProps) {
   const reloadLibrary = useCallback(() => setLibraryVersion((v) => v + 1), []);
   const removeMotion = useRemoveMotion(characterId, reloadLibrary);
   const layerMotions = (library ?? []).filter(isLayer);
+  const activeLabel = activeAnimation
+    ? (motions.find((m) => libraryKey(m.id) === activeAnimation)?.label ?? (activeAnimation || "Animation"))
+    : null;
   const [fullscreen, setFullscreen] = useState(false);
   const background = useBackground();
 
@@ -299,6 +312,8 @@ export default function ModelViewer({ model, onDropModel }: ModelViewerProps) {
               activeAnimation={activeAnimation}
               layers={layers}
               playing={playing}
+              speed={speed}
+              loop={loop}
               showSkeleton={showSkeleton}
               library={library}
               resetSignal={resetSignal}
@@ -315,6 +330,8 @@ export default function ModelViewer({ model, onDropModel }: ModelViewerProps) {
               onLoaded={handleLoaded}
               onError={handleError}
               onCaptureReady={handleCaptureReady}
+              onPlaybackReady={handlePlaybackReady}
+              onAnimationFinished={handleAnimationFinished}
               onSceneReady={handleSceneReady}
             />
 
@@ -346,32 +363,46 @@ export default function ModelViewer({ model, onDropModel }: ModelViewerProps) {
             )}
 
             {!loading && !error && (
-              <div className="absolute bottom-4 left-1/2 flex -translate-x-1/2 items-center gap-1 rounded-xl border bg-background/80 p-1 shadow-lg backdrop-blur">
-                <ToolbarButton label="Fit to view" onClick={() => setResetSignal((n) => n + 1)}>
-                  <Focus />
-                </ToolbarButton>
-                <ToolbarButton
-                  label={settings.autoRotate ? "Stop rotation" : "Auto rotate"}
-                  active={settings.autoRotate}
-                  onClick={() => updateSetting("autoRotate", !settings.autoRotate)}
-                >
-                  <RotateCw />
-                </ToolbarButton>
-                <ToolbarButton
-                  label={hasBackground ? "Grid is hidden over a background image" : "Toggle grid"}
-                  active={settings.showGrid && !hasBackground}
-                  disabled={hasBackground}
-                  onClick={() => updateSetting("showGrid", !settings.showGrid)}
-                >
-                  <Grid3x3 />
-                </ToolbarButton>
-                <Separator orientation="vertical" className="mx-1 h-5" />
-                <ToolbarButton label="Screenshot" onClick={takeScreenshot}>
-                  <Camera />
-                </ToolbarButton>
-                <ToolbarButton label={fullscreen ? "Exit fullscreen" : "Fullscreen"} onClick={toggleFullscreen}>
-                  {fullscreen ? <Minimize /> : <Maximize />}
-                </ToolbarButton>
+              <div className="pointer-events-none absolute inset-x-4 bottom-4 flex flex-wrap items-center gap-2 *:pointer-events-auto">
+                {activeLabel !== null && !editingChains && (
+                  <AnimationTimeline
+                    name={activeLabel}
+                    playback={playbackRef}
+                    playing={playing}
+                    onPlayingChange={setPlaying}
+                    speed={speed}
+                    onSpeedChange={setSpeed}
+                    loop={loop}
+                    onLoopChange={setLoop}
+                  />
+                )}
+                <div className={cn(STAGE_BAR, "ml-auto shrink-0")}>
+                  <StageButton label="Fit to view" onClick={() => setResetSignal((n) => n + 1)}>
+                    <Focus />
+                  </StageButton>
+                  <StageButton
+                    label={settings.autoRotate ? "Stop rotation" : "Auto rotate"}
+                    active={settings.autoRotate}
+                    onClick={() => updateSetting("autoRotate", !settings.autoRotate)}
+                  >
+                    <RotateCw />
+                  </StageButton>
+                  <StageButton
+                    label={hasBackground ? "Grid is hidden over a background image" : "Toggle grid"}
+                    active={settings.showGrid && !hasBackground}
+                    disabled={hasBackground}
+                    onClick={() => updateSetting("showGrid", !settings.showGrid)}
+                  >
+                    <Grid3x3 />
+                  </StageButton>
+                  <Separator orientation="vertical" className="mx-1 h-5" />
+                  <StageButton label="Screenshot" onClick={takeScreenshot}>
+                    <Camera />
+                  </StageButton>
+                  <StageButton label={fullscreen ? "Exit fullscreen" : "Fullscreen"} onClick={toggleFullscreen}>
+                    {fullscreen ? <Minimize /> : <Maximize />}
+                  </StageButton>
+                </div>
               </div>
             )}
           </section>
@@ -777,39 +808,6 @@ const MOTION_ICONS: Record<string, LucideIcon> = {
   wave: Hand,
   bow: ChevronsDown,
 };
-
-function ToolbarButton({
-  label,
-  active,
-  disabled,
-  onClick,
-  children,
-}: {
-  label: string;
-  active?: boolean;
-  disabled?: boolean;
-  onClick: () => void;
-  children: ReactNode;
-}) {
-  return (
-    <Tooltip>
-      <TooltipTrigger
-        render={
-          <Button
-            variant={active ? "secondary" : "ghost"}
-            size="icon-sm"
-            onClick={onClick}
-            disabled={disabled}
-            aria-label={label}
-          />
-        }
-      >
-        {children}
-      </TooltipTrigger>
-      <TooltipContent>{label}</TooltipContent>
-    </Tooltip>
-  );
-}
 
 function SwitchRow({
   icon,

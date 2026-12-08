@@ -18,6 +18,7 @@ import { SidebarTrigger } from "@/components/ui/sidebar";
 import { assetNameFromId, modelHref } from "@/lib/asset-paths";
 import { AssetDownloadForm } from "./asset-download-form";
 import { useGalleryHref } from "./gallery-location";
+import { TRASH_ROUTE } from "./trash-route";
 import { LOCAL_ROUTE } from "./use-open-local-model";
 import { useLocalModel } from "./viewer-stores";
 
@@ -45,6 +46,8 @@ export function AppHeader() {
     : pathname === LOCAL_ROUTE
       ? localModel?.name
       : undefined;
+  // A page of the app rather than a file: no monospace.
+  const section = pathname === TRASH_ROUTE ? "Trash" : undefined;
 
   return (
     <header className="sticky top-0 z-30 flex h-14 shrink-0 items-center justify-between gap-4 border-b bg-background/90 px-4 backdrop-blur">
@@ -53,14 +56,14 @@ export function AppHeader() {
         <Separator orientation="vertical" className="mr-2 data-vertical:h-4 data-vertical:self-auto" />
         <Breadcrumb className="min-w-0">
           <BreadcrumbList className="flex-nowrap">
-            {title ? (
+            {title || section ? (
               <>
                 <BreadcrumbItem className="hidden md:block">
                   <BreadcrumbLink render={<Link href={galleryHref} />}>Gallery</BreadcrumbLink>
                 </BreadcrumbItem>
                 <BreadcrumbSeparator className="hidden md:block" />
                 <BreadcrumbItem className="min-w-0">
-                  <BreadcrumbPage className="truncate font-mono text-xs">{title}</BreadcrumbPage>
+                  <BreadcrumbPage className={title ? "truncate font-mono text-xs" : "truncate"}>{title ?? section}</BreadcrumbPage>
                 </BreadcrumbItem>
               </>
             ) : (

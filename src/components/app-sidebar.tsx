@@ -3,11 +3,12 @@
 import type { ComponentProps } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Box, FileBox, LayoutGrid, Upload } from "lucide-react";
+import { Box, FileBox, LayoutGrid, Trash2, Upload } from "lucide-react";
 import { NavMain, type NavItem } from "@/components/nav-main";
 import { NavRecent } from "@/components/nav-recent";
 import { NavUser } from "@/components/nav-user";
 import { useGalleryHref } from "@/components/glb-viewer/gallery-location";
+import { TRASH_ROUTE } from "@/components/glb-viewer/trash-route";
 import { LOCAL_ROUTE, useOpenLocalModel } from "@/components/glb-viewer/use-open-local-model";
 import { useLocalModel } from "@/components/glb-viewer/viewer-stores";
 import {
@@ -34,6 +35,7 @@ export function AppSidebar(props: ComponentProps<typeof Sidebar>) {
       ? [{ title: localModel.name, url: LOCAL_ROUTE, icon: <FileBox />, isActive: pathname === LOCAL_ROUTE }]
       : []),
     { title: "Open GLB file…", onSelect: pick, icon: <Upload /> },
+    { title: "Trash", url: TRASH_ROUTE, icon: <Trash2 />, isActive: pathname === TRASH_ROUTE },
   ];
 
   return (

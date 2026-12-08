@@ -1,6 +1,6 @@
 "use client";
 
-import { Component, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Component, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import {
   ContactShadows,
@@ -16,6 +16,7 @@ import { LIGHTING, type LightingId } from "./lighting";
 import { createClayMatcap } from "./clay-matcap";
 import { findRig } from "./tripo-rig";
 import { captureRigRest, libraryKey, retargetMotion, type LibraryMotion } from "./motion-library";
+import { applyLoop, blendActions, displayTime, isFinished, seekAction, setMixerSpeed, type LoopMode, type PlaybackHandle } from "./playback";
 import type { ModelStats, ViewerSettings } from "./types";
 import type { SceneHandle } from "./auto-rig/auto-rig-card";
 import { RigMarkers, type RigMarkersProps } from "./auto-rig/rig-markers";
@@ -32,6 +33,10 @@ type ModelSceneProps = {
   /** Library layers (`library:<id>`, bone-chain motions) playing on top of the active animation. */
   layers: string[];
   playing: boolean;
+  /** Playback rate of every running animation (1 = normal). */
+  speed: number;
+  /** How the active animation repeats (layers always loop). */
+  loop: LoopMode;
   /** Draw the rig's bones over the model. */
   showSkeleton: boolean;
   /** Motion-library clips for this model (null while loading), retargeted onto its rig. */
@@ -46,6 +51,10 @@ type ModelSceneProps = {
   onLoaded: (stats: ModelStats) => void;
   onError: (error: Error) => void;
   onCaptureReady: (capture: () => string) => void;
+  /** Seek / read the active animation (the timeline). */
+  onPlaybackReady: (handle: PlaybackHandle) => void;
+  /** A "play once" animation reached its end. */
+  onAnimationFinished: () => void;
   /** The loaded glTF scene and its parser (for the auto-rig). */
   onSceneReady: (handle: SceneHandle) => void;
 };
@@ -61,6 +70,8 @@ export default function ModelScene({
   activeAnimation,
   layers,
   playing,
+  speed,
+  loop,
   showSkeleton,
   library,
   resetSignal,
@@ -70,6 +81,8 @@ export default function ModelScene({
   onLoaded,
   onError,
   onCaptureReady,
+  onPlaybackReady,
+  onAnimationFinished,
   onSceneReady,
 }: ModelSceneProps) {
   const [frame, setFrame] = useState<Frame | null>(null);
@@ -103,6 +116,8 @@ export default function ModelScene({
             activeAnimation={activeAnimation}
             layers={layers}
             playing={playing}
+            speed={speed}
+            loop={loop}
             showSkeleton={showSkeleton}
             library={library}
             rigVersion={rigVersion}
@@ -110,6 +125,8 @@ export default function ModelScene({
             tools={tools}
             onLoaded={onLoaded}
             onFrame={setFrame}
+            onPlaybackReady={onPlaybackReady}
+            onAnimationFinished={onAnimationFinished}
             onSceneReady={onSceneReady}
           />
         </Suspense>
@@ -201,6 +218,8 @@ type ModelProps = {
   activeAnimation: string | null;
   layers: string[];
   playing: boolean;
+  speed: number;
+  loop: LoopMode;
   showSkeleton: boolean;
   library: LibraryMotion[] | null;
   rigVersion: number;
@@ -208,6 +227,8 @@ type ModelProps = {
   tools?: (model: THREE.Object3D) => ReactNode;
   onLoaded: (stats: ModelStats) => void;
   onFrame: (frame: Frame) => void;
+  onPlaybackReady: (handle: PlaybackHandle) => void;
+  onAnimationFinished: () => void;
   onSceneReady: (handle: SceneHandle) => void;
 };
 
@@ -220,6 +241,8 @@ function NormalizedModel({
   activeAnimation,
   layers,
   playing,
+  speed,
+  loop,
   showSkeleton,
   library,
   rigVersion,
@@ -227,6 +250,8 @@ function NormalizedModel({
   tools,
   onLoaded,
   onFrame,
+  onPlaybackReady,
+  onAnimationFinished,
   onSceneReady,
 }: ModelProps) {
   const { scene, animations, parser } = useGLTF(url);
@@ -328,24 +353,51 @@ function NormalizedModel({
     });
   }, [scene, clay, clayMaterial]);
 
-  // The active animation plus any layers; everything else stopped. Switching layers leaves a
-  // running animation alone (and the reverse).
+  // The active animation plus any layers; the rest fade out. Switching the active animation
+  // cross-fades; switching layers leaves a running animation alone (and the reverse).
+  const clipName = useCallback(
+    (key: string) => libraryClips.find((l) => l.key === key)?.clip.name ?? key,
+    [libraryClips],
+  );
+  const activeAction = activeAnimation ? (actions[clipName(activeAnimation)] ?? null) : null;
   const layerKey = layers.join("|");
+  const previous = useRef(new Set<string>());
   useEffect(() => {
-    const clipName = (key: string) => libraryClips.find((l) => l.key === key)?.clip.name ?? key;
     const wanted = new Set([...(activeAnimation ? [clipName(activeAnimation)] : []), ...layerKey.split("|").filter(Boolean).map(clipName)]);
-    for (const [name, action] of Object.entries(actions)) {
-      if (!action) continue;
-      if (!wanted.has(name)) action.stop();
-      else if (!action.isRunning()) action.reset().fadeIn(0.2).play();
-    }
-  }, [actions, activeAnimation, layerKey, libraryClips]);
+    blendActions(actions, wanted, previous.current);
+    previous.current = wanted;
+  }, [actions, activeAnimation, layerKey, clipName]);
+
+  // Loop mode applies to the active animation; layers keep looping.
+  useEffect(() => {
+    if (activeAction) applyLoop(activeAction, loop);
+  }, [activeAction, loop]);
+
+  // Pausing = zero time scale. Pressing play on a finished one-shot starts it over.
+  useEffect(() => {
+    if (playing && activeAction && isFinished(activeAction)) seekAction(activeAction, mixer, 0);
+    setMixerSpeed(mixer, playing ? speed : 0);
+  }, [mixer, playing, speed, activeAction]);
 
   useEffect(() => {
-    // AnimationMixer is an imperative three.js object; pausing = zero time scale.
-    // eslint-disable-next-line react-hooks/immutability
-    mixer.timeScale = playing ? 1 : 0;
-  }, [mixer, playing]);
+    const onFinished = (e: { action: THREE.AnimationAction }) => {
+      if (e.action === activeAction) onAnimationFinished();
+    };
+    mixer.addEventListener("finished", onFinished);
+    return () => mixer.removeEventListener("finished", onFinished);
+  }, [mixer, activeAction, onAnimationFinished]);
+
+  useEffect(() => {
+    onPlaybackReady({
+      state: () =>
+        activeAction
+          ? { time: displayTime(activeAction), duration: activeAction.getClip().duration, finished: isFinished(activeAction) }
+          : null,
+      seek: (time) => {
+        if (activeAction) seekAction(activeAction, mixer, time);
+      },
+    });
+  }, [activeAction, mixer, onPlaybackReady]);
 
   return (
     <>
