@@ -4,6 +4,7 @@ import type { ComponentProps } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Box, FileBox, LayoutGrid, Trash2, Upload } from "lucide-react";
+import { useCanEdit } from "@/components/auth/use-guest";
 import { NavMain, type NavItem } from "@/components/nav-main";
 import { NavRecent } from "@/components/nav-recent";
 import { NavUser } from "@/components/nav-user";
@@ -28,14 +29,20 @@ export function AppSidebar(props: ComponentProps<typeof Sidebar>) {
   const galleryHref = useGalleryHref();
   const { pick } = useOpenLocalModel();
   const localModel = useLocalModel();
+  const canEdit = useCanEdit();
 
   const items: NavItem[] = [
     { title: "Gallery", url: galleryHref, icon: <LayoutGrid />, isActive: pathname === "/" },
-    ...(localModel
-      ? [{ title: localModel.name, url: LOCAL_ROUTE, icon: <FileBox />, isActive: pathname === LOCAL_ROUTE }]
+    // Guests only browse the library: no local files, no trash.
+    ...(canEdit
+      ? [
+          ...(localModel
+            ? [{ title: localModel.name, url: LOCAL_ROUTE, icon: <FileBox />, isActive: pathname === LOCAL_ROUTE }]
+            : []),
+          { title: "Open GLB file…", onSelect: pick, icon: <Upload /> },
+          { title: "Trash", url: TRASH_ROUTE, icon: <Trash2 />, isActive: pathname === TRASH_ROUTE },
+        ]
       : []),
-    { title: "Open GLB file…", onSelect: pick, icon: <Upload /> },
-    { title: "Trash", url: TRASH_ROUTE, icon: <Trash2 />, isActive: pathname === TRASH_ROUTE },
   ];
 
   return (

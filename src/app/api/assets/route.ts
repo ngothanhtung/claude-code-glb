@@ -3,7 +3,7 @@ import { reorderManifest } from "@/lib/asset-manifest";
 import { trashAsset } from "@/lib/asset-trash";
 import { downloadGlb, listGlbAssets } from "@/lib/glb-assets";
 import { modelsStore } from "@/lib/manifest-store";
-import { requireSession } from "@/lib/session";
+import { requireEditor, requireSession } from "@/lib/session";
 
 /** The model library (Firestore "models", files in Storage), in gallery order. */
 export async function GET() {
@@ -15,7 +15,7 @@ export async function GET() {
 
 /** Save a new gallery order: PUT { order: ["a.glb", "b.glb", ...] }. */
 export async function PUT(request: Request) {
-  const session = await requireSession();
+  const session = await requireEditor();
   if (session instanceof NextResponse) return session;
 
   let body: { order?: unknown };
@@ -40,7 +40,7 @@ export async function PUT(request: Request) {
 
 /** Download a .glb from a URL into the library (checked, then uploaded to Storage). */
 export async function POST(request: Request) {
-  const session = await requireSession();
+  const session = await requireEditor();
   if (session instanceof NextResponse) return session;
 
   let body: { url?: unknown; name?: unknown; force?: unknown };
@@ -76,7 +76,7 @@ export async function POST(request: Request) {
  * trash (see asset-trash.ts) → { trashId } for POST /api/assets/restore.
  */
 export async function DELETE(request: Request) {
-  const session = await requireSession();
+  const session = await requireEditor();
   if (session instanceof NextResponse) return session;
   const name = new URL(request.url).searchParams.get("name");
   if (!name) return NextResponse.json({ error: "Missing name" }, { status: 400 });

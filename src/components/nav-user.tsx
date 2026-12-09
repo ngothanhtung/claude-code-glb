@@ -17,9 +17,14 @@ import {
 import { SidebarMenu, SidebarMenuButton, SidebarMenuItem, useSidebar } from "@/components/ui/sidebar";
 import { Skeleton } from "@/components/ui/skeleton";
 import { firebaseAuth } from "@/lib/firebase-client";
+import { guestAccount } from "@/lib/firebase-config";
 
-/** "admin@studio3dr.ai" → "AD"; a display name → its initials. */
+/** The shared view-only guest account (or an anonymous user). */
+const isGuest = (user: User) => user.isAnonymous || user.uid === guestAccount?.uid;
+
+/** "admin@studio3dr.ai" → "AD"; a display name → its initials; a guest → "G". */
 function initials(user: User): string {
+  if (isGuest(user)) return "G";
   const source = user.displayName?.trim() || user.email?.split("@")[0] || "?";
   const words = source.split(/[\s._-]+/).filter(Boolean);
   return (words.length > 1 ? words[0][0] + words[1][0] : source.slice(0, 2)).toUpperCase();
@@ -33,8 +38,10 @@ function UserIdentity({ user }: { user: User }) {
         <AvatarFallback>{initials(user)}</AvatarFallback>
       </Avatar>
       <div className="grid flex-1 text-left text-sm leading-tight">
-        <span className="truncate font-medium">{user.displayName || user.email?.split("@")[0]}</span>
-        <span className="truncate text-xs text-muted-foreground">{user.email}</span>
+        <span className="truncate font-medium">
+          {isGuest(user) ? "Guest" : user.displayName || user.email?.split("@")[0]}
+        </span>
+        <span className="truncate text-xs text-muted-foreground">{isGuest(user) ? "View only" : user.email}</span>
       </div>
     </>
   );
@@ -82,16 +89,20 @@ export function NavUser() {
               </DropdownMenuLabel>
             </DropdownMenuGroup>
             <DropdownMenuSeparator />
-            <DropdownMenuGroup>
-              <DropdownMenuItem onClick={() => void resetPassword()} disabled={!user.email}>
-                <KeyRound />
-                Change password
-              </DropdownMenuItem>
-            </DropdownMenuGroup>
-            <DropdownMenuSeparator />
+            {!isGuest(user) && (
+              <>
+                <DropdownMenuGroup>
+                  <DropdownMenuItem onClick={() => void resetPassword()} disabled={!user.email}>
+                    <KeyRound />
+                    Change password
+                  </DropdownMenuItem>
+                </DropdownMenuGroup>
+                <DropdownMenuSeparator />
+              </>
+            )}
             <DropdownMenuItem onClick={() => void signOut(firebaseAuth())}>
               <LogOut />
-              Log out
+              {isGuest(user) ? "Leave guest mode" : "Log out"}
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>

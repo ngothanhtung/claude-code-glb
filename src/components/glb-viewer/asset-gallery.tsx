@@ -101,6 +101,8 @@ type AssetGalleryProps = {
   onSaveOrder?: (order: string[]) => Promise<void>;
   /** Delete a model (two-click confirm on each card). Omit to hide (e.g. in production). */
   onDelete?: (name: string) => void;
+  /** Mention that a .glb can be dropped anywhere (not for guests). */
+  canDrop?: boolean;
 };
 
 /**
@@ -117,6 +119,7 @@ export function AssetGallery({
   onPageSizeChange,
   onSaveOrder,
   onDelete,
+  canDrop,
 }: AssetGalleryProps) {
   const pending = items.filter((i) => i.thumbnailState === "queued" || i.thumbnailState === "rendering").length;
 
@@ -181,7 +184,7 @@ export function AssetGallery({
             <p className="text-sm text-muted-foreground">
               {editing
                 ? `All ${items.length} models on one page — drag cards to arrange them, then save (stored in Firestore)`
-                : `${loading ? "Loading…" : `${items.length} in the library`} · click a card to open, or drop a .glb anywhere`}
+                : `${loading ? "Loading…" : `${items.length} in the library`} · click a card to open${canDrop ? ", or drop a .glb anywhere" : ""}`}
             </p>
           </div>
 

@@ -1,10 +1,10 @@
 import { NextResponse } from "next/server";
 import { restoreAnimation } from "@/lib/animation-library";
-import { requireSession } from "@/lib/session";
+import { requireEditor } from "@/lib/session";
 
 /** Undo removing an animation: POST { trashId } → { model, name }. */
 export async function POST(request: Request) {
-  const session = await requireSession();
+  const session = await requireEditor();
   if (session instanceof NextResponse) return session;
   let body: { trashId?: unknown };
   try {

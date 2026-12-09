@@ -1,21 +1,36 @@
 rules_version = '2';
 
-// Studio 3DR: only signed-in users (Firebase Auth) may read or change the library lists.
-// The Next.js server calls Firestore with the signed-in user's ID token, so these rules
-// cover it too. Deploy with: firebase deploy --only firestore:rules,storage --project studio-3dr
+// Studio 3DR: only signed-in users (Firebase Auth) may read the library lists, and only
+// editors (anyone but guests) may change them or see the trash. Guests ("Continue as guest")
+// use the shared guest account — recognised by its uid, which a guest token cannot change
+// (keep it in step with NEXT_PUBLIC_GUEST_UID) — and may only look. The Next.js server calls
+// Firestore with the signed-in user's ID token, so these rules cover it too.
+// Deploy with: firebase deploy --only firestore:rules,storage --project studio-3dr
 service cloud.firestore {
   match /databases/{database}/documents {
+    function signedIn() {
+      return request.auth != null;
+    }
+    function editor() {
+      return signedIn()
+        && request.auth.uid != 'C6w8OYCDEYOX1CZm1DgejbWNxN32'
+        && request.auth.token.firebase.sign_in_provider != 'anonymous';
+    }
+
     match /models/{id} {
-      allow read, write: if request.auth != null;
+      allow read: if signedIn();
+      allow write: if editor();
     }
     match /backgrounds/{id} {
-      allow read, write: if request.auth != null;
+      allow read: if signedIn();
+      allow write: if editor();
     }
     match /animations/{id} {
-      allow read, write: if request.auth != null;
+      allow read: if signedIn();
+      allow write: if editor();
     }
     match /trash/{id} {
-      allow read, write: if request.auth != null;
+      allow read, write: if editor();
     }
     // Everything else stays closed.
     match /{document=**} {

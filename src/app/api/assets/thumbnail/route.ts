@@ -1,13 +1,13 @@
 import { NextResponse } from "next/server";
 import { saveThumbnail } from "@/lib/glb-assets";
-import { requireSession } from "@/lib/session";
+import { requireEditor } from "@/lib/session";
 
 /**
  * Save a browser-rendered thumbnail: POST /api/assets/thumbnail?name=<model.glb>, body = WebP/PNG
  * bytes → { name, thumbnailUrl, thumbnailVersion }.
  */
 export async function POST(request: Request) {
-  const session = await requireSession();
+  const session = await requireEditor();
   if (session instanceof NextResponse) return session;
 
   const name = new URL(request.url).searchParams.get("name");

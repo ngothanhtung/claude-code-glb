@@ -1,11 +1,11 @@
 import { NextResponse } from "next/server";
 import { listTrash, purgeTrash } from "@/lib/asset-trash";
 import { isValidDocumentId } from "@/lib/firestore-rest";
-import { requireSession } from "@/lib/session";
+import { requireEditor } from "@/lib/session";
 
 /** What is in the trash: GET → { items: TrashItem[] }, newest first. */
 export async function GET() {
-  const session = await requireSession();
+  const session = await requireEditor();
   if (session instanceof NextResponse) return session;
   try {
     return NextResponse.json({ items: await listTrash(session.token) });
@@ -19,7 +19,7 @@ export async function GET() {
  * trash → { purged, files }.
  */
 export async function DELETE(request: Request) {
-  const session = await requireSession();
+  const session = await requireEditor();
   if (session instanceof NextResponse) return session;
   const params = new URL(request.url).searchParams;
   const id = params.get("id");

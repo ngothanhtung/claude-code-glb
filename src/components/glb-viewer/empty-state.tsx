@@ -1,25 +1,28 @@
 import type { ReactNode } from "react";
-import { Upload } from "lucide-react";
+import { Boxes, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 
-export function EmptyState({ title, hint, onBrowse }: { title: ReactNode; hint: ReactNode; onBrowse: () => void }) {
+/** Nothing to show yet; with `onBrowse`, a button to choose a .glb (omit it for guests). */
+export function EmptyState({ title, hint, onBrowse }: { title: ReactNode; hint: ReactNode; onBrowse?: () => void }) {
   return (
     <div className="flex h-full items-center justify-center p-6">
       <Empty className="max-w-md flex-none border py-14">
         <EmptyHeader>
           <EmptyMedia variant="icon">
-            <Upload />
+            {onBrowse ? <Upload /> : <Boxes />}
           </EmptyMedia>
           <EmptyTitle>{title}</EmptyTitle>
           <EmptyDescription>{hint}</EmptyDescription>
         </EmptyHeader>
-        <EmptyContent>
-          <Button onClick={onBrowse}>
-            <Upload />
-            Choose a .glb file
-          </Button>
-        </EmptyContent>
+        {onBrowse && (
+          <EmptyContent>
+            <Button onClick={onBrowse}>
+              <Upload />
+              Choose a .glb file
+            </Button>
+          </EmptyContent>
+        )}
       </Empty>
     </div>
   );

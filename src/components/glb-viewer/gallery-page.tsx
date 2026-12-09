@@ -3,6 +3,7 @@
 import { useEffect, useRef } from "react";
 import { useSearchParams } from "next/navigation";
 import { toast } from "sonner";
+import { useCanEdit } from "@/components/auth/use-guest";
 import { AssetGallery } from "./asset-gallery";
 import { DropOverlay, EmptyState } from "./empty-state";
 import {
@@ -27,6 +28,7 @@ const SCROLL_KEY = "glb-viewer:gallery-scroll";
  */
 export function GalleryPage() {
   const { items, loading, saveOrder } = useAssets();
+  const canEdit = useCanEdit();
   const pageSize = usePageSize();
 
   const searchParams = useSearchParams();
@@ -91,7 +93,8 @@ export function GalleryPage() {
   }, [loading]);
 
   return (
-    <main className="relative flex flex-1 flex-col" {...handlers}>
+    // Guests only browse: no dropping files, reordering or deleting.
+    <main className="relative flex flex-1 flex-col" {...(canEdit ? handlers : {})}>
       {loading || items.length > 0 ? (
         <AssetGallery
           items={items}
@@ -100,17 +103,20 @@ export function GalleryPage() {
           onPageChange={goToPage}
           pageSize={pageSize}
           onPageSizeChange={changePageSize}
-          onSaveOrder={saveOrder}
-          onDelete={(name) => void deleteAsset(name)}
+          onSaveOrder={canEdit ? saveOrder : undefined}
+          onDelete={canEdit ? (name) => void deleteAsset(name) : undefined}
+          canDrop={canEdit}
         />
-      ) : (
+      ) : canEdit ? (
         <EmptyState
           title="Drop a .glb file here"
           hint="Or choose one from your computer — files never leave your browser."
           onBrowse={pick}
         />
+      ) : (
+        <EmptyState title="No models yet" hint="Models added to the library show up here." />
       )}
-      {dragging && <DropOverlay fixed>Drop a .glb to preview it</DropOverlay>}
+      {canEdit && dragging && <DropOverlay fixed>Drop a .glb to preview it</DropOverlay>}
     </main>
   );
 }

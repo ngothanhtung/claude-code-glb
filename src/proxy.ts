@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { LOGIN_ROUTE, SESSION_COOKIE } from "@/lib/firebase-config";
+import { isGuestBlockedApi, isGuestBlockedPage } from "@/lib/guest";
 import { verifyIdToken } from "@/lib/id-token";
 
 /**
@@ -8,12 +9,21 @@ import { verifyIdToken } from "@/lib/id-token";
  * Firebase ID token, kept fresh in the browser by <AuthSync />.
  *
  * Signed out: pages redirect to /login?next=…, everything else gets a 401.
+ * Guests (see src/lib/guest.ts): only reads — other API methods get a 403, and pages for
+ * editors (trash, local files) redirect to the gallery.
  */
 export async function proxy(request: NextRequest) {
   const user = await verifyIdToken(request.cookies.get(SESSION_COOKIE)?.value);
+  const { pathname, search } = request.nextUrl;
+
+  if (user?.guest) {
+    if (pathname.startsWith("/api/") && isGuestBlockedApi(pathname, request.method)) {
+      return NextResponse.json({ error: "Guests can only view models" }, { status: 403 });
+    }
+    if (isGuestBlockedPage(pathname)) return NextResponse.redirect(new URL("/", request.url));
+  }
   if (user) return NextResponse.next();
 
-  const { pathname, search } = request.nextUrl;
   if (pathname.startsWith("/api/")) {
     return NextResponse.json({ error: "Not signed in" }, { status: 401 });
   }

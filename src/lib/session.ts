@@ -24,3 +24,14 @@ export async function requireSession(): Promise<Session | NextResponse> {
   const session = await getSession();
   return session ?? NextResponse.json({ error: "Not signed in" }, { status: 401 });
 }
+
+/**
+ * For route handlers that change something (or show the trash): the session of a signed-in
+ * user who is not a guest, else a 401 / 403 response to return as is.
+ */
+export async function requireEditor(): Promise<Session | NextResponse> {
+  const session = await getSession();
+  if (!session) return NextResponse.json({ error: "Not signed in" }, { status: 401 });
+  if (session.guest) return NextResponse.json({ error: "Guests can only view models" }, { status: 403 });
+  return session;
+}

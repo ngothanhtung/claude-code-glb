@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { AnimationExistsError, saveAnimationFile } from "@/lib/animation-library";
-import { requireSession } from "@/lib/session";
+import { requireEditor } from "@/lib/session";
 
 /**
  * Save an animation made in the viewer (a recorded bone-chain motion) to a character:
@@ -8,7 +8,7 @@ import { requireSession } from "@/lib/session";
  * Stores assets/models/<model>/animations/<name>.glb in Storage.
  */
 export async function POST(request: Request) {
-  const session = await requireSession();
+  const session = await requireEditor();
   if (session instanceof NextResponse) return session;
   let model: unknown, name: unknown, file: unknown, replace: unknown;
   try {

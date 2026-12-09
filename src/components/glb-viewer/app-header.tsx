@@ -15,6 +15,7 @@ import {
 import { buttonVariants } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import { SidebarTrigger } from "@/components/ui/sidebar";
+import { useCanEdit } from "@/components/auth/use-guest";
 import { assetNameFromId, modelHref } from "@/lib/asset-paths";
 import { AssetDownloadForm } from "./asset-download-form";
 import { useGalleryHref } from "./gallery-location";
@@ -33,6 +34,7 @@ export function AppHeader() {
   const router = useRouter();
   const localModel = useLocalModel();
   const galleryHref = useGalleryHref();
+  const canEdit = useCanEdit();
 
   // Downloads outlive the render that started them: decide with the route at completion time.
   const pathnameRef = useRef(pathname);
@@ -76,13 +78,15 @@ export function AppHeader() {
       </div>
 
       <div className="flex min-w-0 items-center gap-2">
-        <AssetDownloadForm
-          // In the viewer, show the new model right away; in the gallery, the refreshed list is enough.
-          onDownloaded={(fileName) => {
-            if (pathnameRef.current !== "/") router.push(modelHref(fileName));
-          }}
-          className="hidden w-80 md:flex lg:w-96"
-        />
+        {canEdit && (
+          <AssetDownloadForm
+            // In the viewer, show the new model right away; in the gallery, the refreshed list is enough.
+            onDownloaded={(fileName) => {
+              if (pathnameRef.current !== "/") router.push(modelHref(fileName));
+            }}
+            className="hidden w-80 md:flex lg:w-96"
+          />
+        )}
         {pathname !== "/" && (
           // Back to the gallery page the model was opened from.
           <Link href={galleryHref} className={buttonVariants({ variant: "ghost", size: "sm" })}>

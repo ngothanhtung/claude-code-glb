@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
+import { sessionIsGuest } from "@/components/auth/use-guest";
 import { modelFrontAxis } from "@/lib/asset-paths";
 import type { AssetList, GlbAsset } from "@/lib/glb-assets";
 import { renderThumbnail } from "./thumbnail-renderer";
@@ -90,11 +91,14 @@ export function useAssets() {
       .then(() => setRendering(name))
       .then(() => renderThumbnail(modelUrl, modelFrontAxis(name)))
       .then(async (blob) => {
-        const res = await fetch(`/api/assets/thumbnail?name=${encodeURIComponent(name)}`, {
-          method: "POST",
-          headers: { "Content-Type": blob.type },
-          body: blob,
-        }).catch(() => null);
+        // Guests may not write to the library: their previews stay in this tab.
+        const res = sessionIsGuest()
+          ? null
+          : await fetch(`/api/assets/thumbnail?name=${encodeURIComponent(name)}`, {
+              method: "POST",
+              headers: { "Content-Type": blob.type },
+              body: blob,
+            }).catch(() => null);
         if (res?.ok) {
           const { thumbnailUrl, thumbnailVersion } = (await res.json()) as { thumbnailUrl: string; thumbnailVersion: number };
           setAssets((prev) => prev.map((a) => (a.name === name ? { ...a, thumbnailUrl, thumbnailVersion } : a)));

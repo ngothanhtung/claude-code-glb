@@ -5,12 +5,13 @@
  * Works in the proxy and in route handlers / server components.
  */
 
-import { firebaseProjectId } from "./firebase-config";
+import { firebaseProjectId, isGuestUser } from "./firebase-config";
 
 const JWKS_URL = "https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com";
 const CLOCK_SKEW_S = 60;
 
-export type IdTokenUser = { uid: string; email: string | null };
+/** `guest`: signed in with "Continue as guest" (the shared guest account) — may only look. */
+export type IdTokenUser = { uid: string; email: string | null; guest: boolean };
 
 type Jwk = JsonWebKey & { kid: string };
 let keyCache: { keys: Map<string, CryptoKey>; expires: number } | null = null;
@@ -67,7 +68,12 @@ export async function verifyIdToken(token: string | undefined | null): Promise<I
     const ok = await crypto.subtle.verify("RSASSA-PKCS1-v1_5", key, base64UrlBytes(parts[2]), signed);
     if (!ok) return null;
 
-    return { uid: payload.sub, email: typeof payload.email === "string" ? payload.email : null };
+    const provider = (payload.firebase as { sign_in_provider?: unknown } | undefined)?.sign_in_provider;
+    return {
+      uid: payload.sub,
+      email: typeof payload.email === "string" ? payload.email : null,
+      guest: isGuestUser(payload.sub, provider),
+    };
   } catch {
     return null;
   }

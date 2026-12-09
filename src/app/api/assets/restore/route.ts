@@ -1,11 +1,11 @@
 import { NextResponse } from "next/server";
 import { restoreAsset } from "@/lib/asset-trash";
 import { modelsStore } from "@/lib/manifest-store";
-import { requireSession } from "@/lib/session";
+import { requireEditor } from "@/lib/session";
 
 /** Undo a delete: POST { trashId } → { name }. */
 export async function POST(request: Request) {
-  const session = await requireSession();
+  const session = await requireEditor();
   if (session instanceof NextResponse) return session;
   let body: { trashId?: unknown };
   try {

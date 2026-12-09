@@ -6,7 +6,7 @@ import {
   saveAnimationFromUrl,
   trashAnimation,
 } from "@/lib/animation-library";
-import { requireSession } from "@/lib/session";
+import { requireEditor, requireSession } from "@/lib/session";
 
 /**
  * A character's motion library (see src/lib/animation-library.ts).
@@ -34,7 +34,7 @@ export async function GET(request: Request) {
  * assets/models/<model>/animations/<name>.glb in Storage.
  */
 export async function POST(request: Request) {
-  const session = await requireSession();
+  const session = await requireEditor();
   if (session instanceof NextResponse) return session;
 
   let body: { url?: unknown; name?: unknown; model?: unknown; replace?: unknown };
@@ -67,7 +67,7 @@ export async function POST(request: Request) {
  * Reversible (the record moves to the trash, see POST /api/animations/restore).
  */
 export async function DELETE(request: Request) {
-  const session = await requireSession();
+  const session = await requireEditor();
   if (session instanceof NextResponse) return session;
   const params = new URL(request.url).searchParams;
   const model = params.get("model");

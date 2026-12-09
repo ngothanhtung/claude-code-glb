@@ -4,13 +4,15 @@ import { useEffect, useState, type ComponentProps, type FormEvent } from "react"
 import { cn } from "cn";
 import { FirebaseError } from "firebase/app";
 import { onAuthStateChanged, sendPasswordResetEmail, signInWithEmailAndPassword } from "firebase/auth";
+import { Eye } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field";
+import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel, FieldSeparator } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { firebaseAuth, writeSessionCookie } from "@/lib/firebase-client";
 import { Spinner } from "@/components/ui/spinner";
+import { firebaseAuth, writeSessionCookie } from "@/lib/firebase-client";
+import { guestAccount } from "@/lib/firebase-config";
 
 /** Where to go after signing in: the ?next= path, if it's one of ours. */
 function nextPath(): string {
@@ -36,11 +38,15 @@ const MESSAGES: Record<string, string> = {
 const messageFor = (error: unknown) =>
   MESSAGES[error instanceof FirebaseError ? error.code : ""] ?? (error as Error).message;
 
-/** Email + password sign-in with Firebase Auth (accounts are created in the Firebase console). */
+/**
+ * Email + password sign-in with Firebase Auth (accounts are created in the Firebase console),
+ * or "Continue as guest" (the shared guest account, when set up): look at the gallery and
+ * models, change nothing.
+ */
 export function LoginForm({ className, ...props }: ComponentProps<"div">) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<"login" | "guest" | null>(null);
   const [checking, setChecking] = useState(true);
   /** The message, and the field it belongs to (wrong credentials show under the password). */
   const [error, setError] = useState<{ field: "email" | "password"; message: string } | null>(null);
@@ -57,14 +63,27 @@ export function LoginForm({ className, ...props }: ComponentProps<"div">) {
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    setBusy(true);
+    setBusy("login");
     setError(null);
     try {
       const { user } = await signInWithEmailAndPassword(firebaseAuth(), email.trim(), password);
       enter(await user.getIdToken());
     } catch (err) {
       setError({ field: "password", message: messageFor(err) });
-      setBusy(false);
+      setBusy(null);
+    }
+  };
+
+  const continueAsGuest = async () => {
+    if (!guestAccount) return;
+    setBusy("guest");
+    setError(null);
+    try {
+      const { user } = await signInWithEmailAndPassword(firebaseAuth(), guestAccount.email, guestAccount.password);
+      enter(await user.getIdToken());
+    } catch (err) {
+      toast.error("Could not continue as guest", { description: messageFor(err) });
+      setBusy(null);
     }
   };
 
@@ -87,7 +106,7 @@ export function LoginForm({ className, ...props }: ComponentProps<"div">) {
   const emailError = error?.field === "email" ? error.message : null;
   const passwordError = error?.field === "password" ? error.message : null;
 
-  const disabled = busy || checking;
+  const disabled = busy !== null || checking;
 
   return (
     <div className={cn("flex flex-col gap-6", className)} {...props}>
@@ -143,13 +162,26 @@ export function LoginForm({ className, ...props }: ComponentProps<"div">) {
               </Field>
               <Field>
                 <Button type="submit" disabled={disabled}>
-                  {disabled && <Spinner />}
+                  {(checking || busy === "login") && <Spinner />}
                   {checking ? "Checking session…" : "Login"}
                 </Button>
-                <FieldDescription className="text-center">
-                  No account? Ask your Studio 3DR admin to add you.
-                </FieldDescription>
               </Field>
+              {guestAccount ? (
+                <>
+                  <FieldSeparator className="*:data-[slot=field-separator-content]:bg-card">Or</FieldSeparator>
+                  <Field>
+                    <Button type="button" variant="outline" disabled={disabled} onClick={() => void continueAsGuest()}>
+                      {busy === "guest" ? <Spinner /> : <Eye />}
+                      Continue as guest
+                    </Button>
+                    <FieldDescription className="text-center">
+                      Guests can browse and view models only. For an account, ask your Studio 3DR admin.
+                    </FieldDescription>
+                  </Field>
+                </>
+              ) : (
+                <FieldDescription className="text-center">No account? Ask your Studio 3DR admin to add you.</FieldDescription>
+              )}
             </FieldGroup>
           </form>
         </CardContent>

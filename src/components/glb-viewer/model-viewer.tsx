@@ -34,6 +34,7 @@ import {
   Wind,
 } from "lucide-react";
 import { toast } from "sonner";
+import { useCanEdit } from "@/components/auth/use-guest";
 import { AnimationImportForm } from "./animation-import-form";
 import { useGalleryHref } from "./gallery-location";
 import { useDeleteAsset } from "./use-delete-asset";
@@ -118,6 +119,8 @@ export default function ModelViewer({ model, onDropModel }: ModelViewerProps) {
   const [error, setError] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
   const [settings, setSettings] = useViewerSettings();
+  /** Guests only look: no screenshots, dropped files, uploads, edits or deletes. */
+  const canEdit = useCanEdit();
   const [activeAnimation, setActiveAnimation] = useState<string | null>(null);
   const [playing, setPlaying] = useState(true);
   const [speed, setSpeed] = useState(1);
@@ -304,10 +307,7 @@ export default function ModelViewer({ model, onDropModel }: ModelViewerProps) {
             ref={stageRef}
             className="relative min-w-0 flex-1 bg-[radial-gradient(ellipse_at_center,#4a4d53_0%,#2b2d31_55%,#18191b_100%)] bg-cover bg-center"
             style={background ? { backgroundImage: `url("${background.url}")` } : undefined}
-            onDragEnter={onDragEnter}
-            onDragOver={(e) => e.preventDefault()}
-            onDragLeave={onDragLeave}
-            onDrop={onDrop}
+            {...(canEdit && { onDragEnter, onDragOver: (e: DragEvent) => e.preventDefault(), onDragLeave, onDrop })}
           >
             <ModelScene
               url={model.url}
@@ -363,7 +363,7 @@ export default function ModelViewer({ model, onDropModel }: ModelViewerProps) {
               </div>
             )}
 
-            {dragging && (
+            {canEdit && dragging && (
               <div className="pointer-events-none absolute inset-3 flex items-center justify-center rounded-xl border-2 border-dashed border-primary/60 bg-primary/5">
                 <div className="flex flex-col items-center gap-2 text-sm font-medium">
                   <Upload className="size-6" />
@@ -406,9 +406,11 @@ export default function ModelViewer({ model, onDropModel }: ModelViewerProps) {
                     <Grid3x3 />
                   </StageButton>
                   <Separator orientation="vertical" className="mx-1 h-5" />
-                  <StageButton label="Screenshot" onClick={takeScreenshot}>
-                    <Camera />
-                  </StageButton>
+                  {canEdit && (
+                    <StageButton label="Screenshot" onClick={takeScreenshot}>
+                      <Camera />
+                    </StageButton>
+                  )}
                   <StageButton label={fullscreen ? "Exit fullscreen" : "Fullscreen"} onClick={toggleFullscreen}>
                     {fullscreen ? <Minimize /> : <Maximize />}
                   </StageButton>
@@ -478,9 +480,7 @@ export default function ModelViewer({ model, onDropModel }: ModelViewerProps) {
                           <Skeleton className="h-24 rounded-lg" />
                         )}
                         {/* Library models only (a local file isn't in the library). */}
-                        {model.source === "asset" && (
-                          <DeleteModelButton name={model.name} />
-                        )}
+                        {model.source === "asset" && canEdit && <DeleteModelButton name={model.name} />}
                       </div>
                     </CollapsibleContent>
                   </CardContent>
@@ -597,17 +597,17 @@ export default function ModelViewer({ model, onDropModel }: ModelViewerProps) {
                 </CardContent>
               </Card>
 
-              <BackgroundCard background={background} onUpload={() => bgInputRef.current?.click()} />
+              <BackgroundCard background={background} onUpload={canEdit ? () => bgInputRef.current?.click() : undefined} />
 
-              {RIGGING_TOOLS && characterId && stats && (stats.bones === 0 || rigging) && !editingChains && (
+              {RIGGING_TOOLS && canEdit && characterId && stats && (stats.bones === 0 || rigging) && !editingChains && (
                 <AutoRigCard rig={rig} />
               )}
 
-              {RIGGING_TOOLS && characterId && stats && !rigging && !recording && (
+              {RIGGING_TOOLS && canEdit && characterId && stats && !rigging && !recording && (
                 <BoneChainsCard tool={chains} />
               )}
 
-              {RIGGING_TOOLS && characterId && recorder.available && !rigging && !editingChains && (
+              {RIGGING_TOOLS && canEdit && characterId && recorder.available && !rigging && !editingChains && (
                 <RecordMotionCard tool={recorder} />
               )}
 
@@ -672,28 +672,30 @@ export default function ModelViewer({ model, onDropModel }: ModelViewerProps) {
                                   <span className="font-mono">{`${modelFolderLabel(characterId!)}/animations/${motion.file}.glb`}</span>
                                 </TooltipContent>
                               </Tooltip>
-                              <ConfirmDelete
-                                title={`Remove "${motion.label}"?`}
-                                description={
-                                  <>
-                                    It is removed from this character (<span className="font-mono text-xs">{motion.file}.glb</span>{" "}
-                                    goes to the trash). You can undo right after.
-                                  </>
-                                }
-                                confirmLabel="Remove"
-                                onConfirm={() => void removeMotion(motion).then((ok) => ok && active && setActiveAnimation(null))}
-                                render={
-                                  <Button
-                                    variant="ghost"
-                                    size="icon-xs"
-                                    className="absolute top-1.5 right-1.5 text-muted-foreground opacity-0 transition-opacity group-hover/tile:opacity-100 hover:text-destructive focus-visible:opacity-100 data-popup-open:opacity-100"
-                                    aria-label={`Remove ${motion.label}`}
-                                  />
-                                }
-                                tooltip={`Remove ${motion.label}`}
-                              >
-                                <Trash2 />
-                              </ConfirmDelete>
+                              {canEdit && (
+                                <ConfirmDelete
+                                  title={`Remove "${motion.label}"?`}
+                                  description={
+                                    <>
+                                      It is removed from this character (<span className="font-mono text-xs">{motion.file}.glb</span>{" "}
+                                      goes to the trash). You can undo right after.
+                                    </>
+                                  }
+                                  confirmLabel="Remove"
+                                  onConfirm={() => void removeMotion(motion).then((ok) => ok && active && setActiveAnimation(null))}
+                                  render={
+                                    <Button
+                                      variant="ghost"
+                                      size="icon-xs"
+                                      className="absolute top-1.5 right-1.5 text-muted-foreground opacity-0 transition-opacity group-hover/tile:opacity-100 hover:text-destructive focus-visible:opacity-100 data-popup-open:opacity-100"
+                                      aria-label={`Remove ${motion.label}`}
+                                    />
+                                  }
+                                  tooltip={`Remove ${motion.label}`}
+                                >
+                                  <Trash2 />
+                                </ConfirmDelete>
+                              )}
                             </div>
                           );
                         })}
@@ -749,7 +751,7 @@ export default function ModelViewer({ model, onDropModel }: ModelViewerProps) {
 
                     {stats.animations.length === 0 && library?.length === 0 && (
                       <p className="text-xs text-muted-foreground">
-                        No animations for this character yet{characterId ? " — add one below." : "."}
+                        No animations for this character yet{characterId && canEdit ? " — add one below." : "."}
                       </p>
                     )}
                     {tripoRig && !characterId && stats.animations.length === 0 && (
@@ -763,7 +765,7 @@ export default function ModelViewer({ model, onDropModel }: ModelViewerProps) {
                       </p>
                     )}
 
-                    {tripoRig && characterId && !rigging && !editingChains && (
+                    {tripoRig && characterId && canEdit && !rigging && !editingChains && (
                       <AnimationImportForm
                         modelId={characterId}
                         onAdded={(name) => {
@@ -921,7 +923,8 @@ function fmt(n: number) {
  * Background picker: none, the presets from Storage assets/backgrounds (Firestore "backgrounds" sets
  * their order and names), or an image of the user's own (also by dropping it onto the stage).
  */
-function BackgroundCard({ background, onUpload }: { background: Background | null; onUpload: () => void }) {
+/** Presets, plus an image of your own when `onUpload` is given (not for guests). */
+function BackgroundCard({ background, onUpload }: { background: Background | null; onUpload?: () => void }) {
   const presets = useBackgroundPresets();
   const upload = background && !background.preset ? background : null;
 
@@ -968,22 +971,24 @@ function BackgroundCard({ background, onUpload }: { background: Background | nul
             </BackgroundTile>
           )}
 
-          <Button
-            variant="outline"
-            onClick={onUpload}
-            className="aspect-video h-auto flex-col gap-0.5 border-dashed text-[11px] font-normal text-muted-foreground"
-          >
-            <Upload className="size-3.5" />
-            {upload ? "Replace" : "Upload"}
-          </Button>
+          {onUpload && (
+            <Button
+              variant="outline"
+              onClick={onUpload}
+              className="aspect-video h-auto flex-col gap-0.5 border-dashed text-[11px] font-normal text-muted-foreground"
+            >
+              <Upload className="size-3.5" />
+              {upload ? "Replace" : "Upload"}
+            </Button>
+          )}
         </div>
 
         {presets?.manifestError ? (
           <p className="text-xs text-destructive">{presets.manifestError}</p>
         ) : (
           <p className="text-xs text-muted-foreground">
-            {presets?.items.length === 0 && "Upload images to assets/backgrounds in Firebase Storage to get presets here. "}
-            Uploads and dropped images stay in your browser. Backgrounds are included in screenshots.
+            {onUpload && presets?.items.length === 0 && "Upload images to assets/backgrounds in Firebase Storage to get presets here. "}
+            {onUpload && "Uploads and dropped images stay in your browser. Backgrounds are included in screenshots."}
           </p>
         )}
       </CardContent>

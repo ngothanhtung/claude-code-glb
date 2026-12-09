@@ -26,6 +26,24 @@ export function firebaseProjectId(): string {
   return id;
 }
 
+/**
+ * The shared view-only guest account behind "Continue as guest" (null when not set up).
+ * Public by design. The guest is recognised by uid — a guest token can change the account's
+ * email, never its uid. firestore.rules / storage.rules exclude the same uid from writes.
+ */
+export const guestAccount =
+  process.env.NEXT_PUBLIC_GUEST_EMAIL && process.env.NEXT_PUBLIC_GUEST_PASSWORD && process.env.NEXT_PUBLIC_GUEST_UID
+    ? {
+        email: process.env.NEXT_PUBLIC_GUEST_EMAIL,
+        password: process.env.NEXT_PUBLIC_GUEST_PASSWORD,
+        uid: process.env.NEXT_PUBLIC_GUEST_UID,
+      }
+    : null;
+
+/** Whether a user (uid + sign-in provider from the ID token) is a guest: view only. */
+export const isGuestUser = (uid: string, provider: unknown) =>
+  uid === guestAccount?.uid || provider === "anonymous";
+
 /** Cookie holding the signed-in user's Firebase ID token (kept fresh by <AuthSync />). */
 export const SESSION_COOKIE = "__session";
 

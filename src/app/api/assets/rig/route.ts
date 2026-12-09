@@ -11,7 +11,7 @@ import { downloadObject, uploadObject } from "@/lib/firebase-storage";
 import { getGlbAsset } from "@/lib/glb-assets";
 import { writeRiggedGlb, type RigBone, type RigPart, type RigPrimitive } from "@/lib/glb-rig";
 import { modelsStore } from "@/lib/manifest-store";
-import { requireSession } from "@/lib/session";
+import { requireEditor } from "@/lib/session";
 
 /** What was added: a whole skeleton (auto-rig) or bone chains (on any model). */
 const KINDS = {
@@ -38,7 +38,7 @@ type Meta = {
  * character's animations to it.
  */
 export async function POST(request: Request) {
-  const session = await requireSession();
+  const session = await requireEditor();
   if (session instanceof NextResponse) return session;
 
   let meta: Meta;
