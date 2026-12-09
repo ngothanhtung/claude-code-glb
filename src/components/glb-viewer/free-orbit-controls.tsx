@@ -42,8 +42,11 @@ export type CameraPreset = keyof typeof CAMERA_PRESETS;
 export type CameraControls = {
   /** The current set-up (null before the model is framed). */
   getView(): CameraView | null;
-  /** Glide to a set-up; fields left out keep their current value. */
-  setView(view: Partial<CameraView>): void;
+  /**
+   * Glide to a set-up (or jump there with `instant`, e.g. a saved view on load); fields left
+   * out keep their current value.
+   */
+  setView(view: Partial<CameraView>, options?: { instant?: boolean }): void;
 };
 
 export const isCameraView = (v: unknown): v is CameraView => {
@@ -200,11 +203,21 @@ export function FreeOrbitControls({
           fov: (get().camera as THREE.PerspectiveCamera).fov,
         };
       },
-      setView(next) {
+      setView(next, options) {
         const f = fitted.current;
         if (!f) return;
         const v = view.current;
         const p = pending.current;
+        if (options?.instant) {
+          // Land there on the next frame: nothing left to glide.
+          if (next.yaw !== undefined) v.yaw = wrapAngle(next.yaw + f.frontYaw);
+          if (next.pitch !== undefined) v.pitch = wrapAngle(next.pitch);
+          if (next.zoom !== undefined) v.distance = THREE.MathUtils.clamp(next.zoom * f.distance, v.minDistance, v.maxDistance);
+          pending.current = { yaw: 0, pitch: 0, zoom: 1 };
+          if (next.pan) v.target.copy(f.frame.target).addScaledVector(new THREE.Vector3(...next.pan), f.frame.radius);
+          if (next.shift) shift.current = { ...next.shift };
+          return;
+        }
         // Angles and distance glide there (the inertia drains the difference); the rest jumps.
         if (next.yaw !== undefined) p.yaw = wrapAngle(next.yaw + f.frontYaw - v.yaw);
         if (next.pitch !== undefined) p.pitch = wrapAngle(next.pitch - v.pitch);

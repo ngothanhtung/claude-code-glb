@@ -22,13 +22,15 @@ import { BACKGROUNDS_ROUTE } from "./backgrounds-route";
 import { DOWNLOAD_ROUTE } from "./download-batch";
 import { TRASH_ROUTE } from "./trash-route";
 import { LOCAL_ROUTE } from "./use-open-local-model";
+import { QuickDownloadForm } from "./quick-download-form";
 import { useLocalModel } from "./viewer-stores";
 
 const MODEL_ROUTE = /^\/models\/([^/]+)$/;
 
 /**
- * Top bar of every signed-in page: sidebar toggle, where you are, Close — and for guests on a
- * model, the Download button that explains they can't (downloads are on the Download page).
+ * Top bar of every signed-in page (rendered once in the (app) layout, so a download keeps running
+ * while you navigate): sidebar toggle, where you are, Close — for editors the quick download box,
+ * for guests on a model the Download button that explains they can't.
  */
 export function AppHeader() {
   const pathname = usePathname();
@@ -79,6 +81,8 @@ export function AppHeader() {
       </div>
 
       <div className="flex min-w-0 items-center gap-2">
+        {/* One link at a time, without leaving the page; the Download page handles batches. */}
+        {canEdit && <QuickDownloadForm className="hidden w-80 md:flex lg:w-96" />}
         {/* Guests can't download: the button explains it and points to the owner. */}
         {!canEdit && modelId && title && <GuestDownloadDialog name={title} />}
         {pathname !== "/" && (

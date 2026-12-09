@@ -66,16 +66,18 @@ export default function SharedViewer({ model, view }: { model: SharedModel; view
       setLoading(false);
       setClip(stats.animations[0] ?? null);
       const shared = decodeView(view);
-      if (!isCameraView(shared)) return;
-      // Go to the shared angle once the model has been framed.
+      // The link's own angle (glided to), else the camera the model was saved with (jumped to).
+      const target = isCameraView(shared) ? shared : (model.look?.camera ?? null);
+      if (!target) return;
+      // Go there once the model has been framed.
       let tries = 0;
       const apply = () => {
-        if (camera.current?.getView()) camera.current.setView(shared);
+        if (camera.current?.getView()) camera.current.setView(target, { instant: target !== shared });
         else if (tries++ < 120) requestAnimationFrame(apply);
       };
       requestAnimationFrame(apply);
     },
-    [view],
+    [view, model.look],
   );
   const onError = useCallback((e: Error) => {
     setLoading(false);

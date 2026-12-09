@@ -185,9 +185,9 @@ function finish(rowId: number) {
  */
 let thumbnails: Promise<void> = Promise.resolve();
 
-function queueThumbnail(rowId: number, logId: string | null, fileName: string, modelUrl: string) {
-  patch(rowId, { thumb: "rendering" });
-  thumbnails = thumbnails.then(async () => {
+/** Render and upload one thumbnail in the shared chain → how it went. */
+function chainThumbnail(logId: string | null, fileName: string, modelUrl: string): Promise<ThumbStatus> {
+  const done = thumbnails.then(async (): Promise<ThumbStatus> => {
     let thumb: ThumbStatus = "failed";
     try {
       const blob = await renderThumbnail(modelUrl, modelFrontAxis(fileName));
@@ -212,11 +212,59 @@ function queueThumbnail(rowId: number, logId: string | null, fileName: string, m
         body: JSON.stringify({ thumb: "failed" }),
       }).catch(() => null);
     }
+    void refreshLog();
+    return thumb;
+  });
+  thumbnails = done.then(() => undefined);
+  return done;
+}
+
+function queueThumbnail(rowId: number, logId: string | null, fileName: string, modelUrl: string) {
+  patch(rowId, { thumb: "rendering" });
+  void chainThumbnail(logId, fileName, modelUrl).then((thumb) => {
     if (thumb === "failed") noThumbnail++;
     finish(rowId);
-    void refreshLog();
     summarize();
   });
+}
+
+/** POST /api/assets → the server's answer (an HTTP error without JSON becomes { error }). */
+async function requestDownload(url: string): Promise<DownloadResponse> {
+  const res = await fetch("/api/assets", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ url }),
+  });
+  return (await res.json().catch(() => ({ error: `HTTP ${res.status}` }))) as DownloadResponse;
+}
+
+export type QuickDownloadResult = { status: "saved" | "exists"; fileName: string; detail?: string };
+
+/**
+ * One link from the top bar: saved into the library like a batch row (logged, thumbnail
+ * rendered in the background) but outside the batch list. Throws with the reason on failure.
+ */
+export async function downloadOne(url: string): Promise<QuickDownloadResult> {
+  try {
+    const data = await requestDownload(url.trim());
+    if ("error" in data) throw new Error(data.error);
+    if (data.skipped) {
+      return {
+        status: "exists",
+        fileName: data.fileName,
+        detail: data.reason === "in-progress" ? "Already being downloaded" : "Already in the library",
+      };
+    }
+    notifyAssetsChanged(); // the gallery (if mounted) reloads its list
+    if (data.url) void chainThumbnail(data.logId, data.fileName, data.url);
+    return {
+      status: "saved",
+      fileName: data.fileName,
+      detail: data.info ? `${formatBytes(data.info.size)} · ${data.info.generator}` : undefined,
+    };
+  } finally {
+    void refreshLog(); // the server wrote the entry
+  }
 }
 
 /** One worker: take the next queued row until none is left. */
@@ -227,12 +275,7 @@ async function work() {
     if (!row) break;
     patch(row.id, { status: "downloading" });
     try {
-      const res = await fetch("/api/assets", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ url: row.url }),
-      });
-      const data = (await res.json().catch(() => ({ error: `HTTP ${res.status}` }))) as DownloadResponse;
+      const data = await requestDownload(row.url);
       let result: Pick<DownloadRow, "status" | "fileName" | "detail">;
       if ("error" in data) {
         result = { status: "failed", detail: data.error };

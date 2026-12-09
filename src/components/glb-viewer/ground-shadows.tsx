@@ -107,7 +107,11 @@ function CastShadow({ settings }: { settings: ViewerSettings }) {
         shadow-mapSize={[2048, 2048]}
         shadow-radius={settings.castSoftness}
         shadow-blurSamples={16}
-        shadow-bias={-0.0002}
+        // Variance shadow maps also draw the receiving floor into the (half-float) map, so the
+        // floor is compared with its own rounded depth: errors up to ~0.00025 of the depth range,
+        // which the light-bleeding cut turns into dark stripes. Bias past that (≈3 cm on a 2-unit
+        // model — the soft shadow and contact shadows hide it).
+        shadow-bias={-0.001}
         shadow-camera-left={-SHADOW_EXTENT}
         shadow-camera-right={SHADOW_EXTENT}
         shadow-camera-top={SHADOW_EXTENT}

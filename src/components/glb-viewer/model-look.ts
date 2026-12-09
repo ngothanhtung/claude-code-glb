@@ -1,9 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { BackgroundChoice, ModelLook } from "@/lib/model-settings";
+import type { BackgroundChoice, ModelLook, SavedCamera } from "@/lib/model-settings";
 
-export type { BackgroundChoice, ModelLook } from "@/lib/model-settings";
+export type { BackgroundChoice, ModelLook, SavedCamera } from "@/lib/model-settings";
 
 /** Settings are saved this long after the last change (sliders send many). */
 const SAVE_DELAY = 800;
@@ -95,11 +95,12 @@ export function useModelLook(model: string | null, canEdit: boolean) {
   );
 
   /**
-   * Save the whole look now (editors) — settings and background, even if unchanged — e.g.
-   * before sharing, so a model never saved yet doesn't show defaults on its share link.
+   * Save the whole look now (editors) — settings and background, even if unchanged, plus the
+   * camera when given (the Save button) — e.g. before sharing, so a model never saved yet
+   * doesn't show defaults on its share link. Without a camera, the saved one is kept.
    */
   const saveNow = useCallback(
-    async (settings: Record<string, unknown>, background: BackgroundChoice | null) => {
+    async (settings: Record<string, unknown>, background: BackgroundChoice | null, camera?: SavedCamera | null) => {
       if (!model || !canEdit) return;
       if (pending.current) {
         clearTimeout(pending.current.timer);
@@ -107,7 +108,7 @@ export function useModelLook(model: string | null, canEdit: boolean) {
       }
       setStatus("saving");
       try {
-        await put(model, { settings, ...(background && { background }) });
+        await put(model, { settings, ...(background && { background }), ...(camera && { camera }) });
         baseline.current = JSON.stringify(settings);
         setStatus("saved");
       } catch (error) {

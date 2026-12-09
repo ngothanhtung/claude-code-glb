@@ -4,9 +4,11 @@
  *
  *   models/<id>/settings/viewer   { settings: { lighting, exposure, fov, frame, shadow… },
  *                                   background: { kind: "own" | "shared", file } | { kind: "none" } | null,
+ *                                   camera: { yaw, pitch, zoom, pan, shift, fov } | null,
  *                                   updatedAt, updatedBy }
  *
- * Editors save it from the viewer; everyone (guests, share links) opens the model with it.
+ * Editors save it from the viewer (the camera only with the panel's Save button); everyone
+ * (guests, share links) opens the model with it.
  * `settings` is stored as given (flat values only); the viewer validates it when loading, so
  * settings added later simply fall back to their defaults.
  */
@@ -19,9 +21,24 @@ const MAX_KEYS = 60;
 
 export type BackgroundChoice = { kind: "own" | "shared"; file: string } | { kind: "none" };
 
+/**
+ * The camera set-up the model opens with — same shape as the viewer's CameraView
+ * (free-orbit-controls.tsx): angles relative to the model's front, zoom and pan relative to
+ * its framed size, so it fits any screen.
+ */
+export type SavedCamera = {
+  yaw: number;
+  pitch: number;
+  zoom: number;
+  pan: [number, number, number];
+  shift: { x: number; y: number };
+  fov: number;
+};
+
 export type ModelLook = {
   settings: Record<string, string | number | boolean>;
   background: BackgroundChoice | null;
+  camera: SavedCamera | null;
   updatedAt: string | null;
 };
 
@@ -50,6 +67,36 @@ function parseBackground(raw: unknown): BackgroundChoice | null | undefined {
   return undefined;
 }
 
+const finite = (n: unknown): n is number => typeof n === "number" && Number.isFinite(n);
+
+function parseCamera(raw: unknown): SavedCamera | null | undefined {
+  if (raw === null) return null;
+  if (!raw || typeof raw !== "object") return undefined;
+  const c = raw as Record<string, unknown>;
+  const pan = c.pan;
+  const shift = c.shift as Record<string, unknown> | null | undefined;
+  if (
+    ![c.yaw, c.pitch, c.zoom, c.fov].every(finite) ||
+    !Array.isArray(pan) ||
+    pan.length !== 3 ||
+    !pan.every(finite) ||
+    !shift ||
+    typeof shift !== "object" ||
+    !finite(shift.x) ||
+    !finite(shift.y)
+  ) {
+    return undefined;
+  }
+  return {
+    yaw: c.yaw as number,
+    pitch: c.pitch as number,
+    zoom: c.zoom as number,
+    pan: [pan[0], pan[1], pan[2]],
+    shift: { x: shift.x, y: shift.y },
+    fov: c.fov as number,
+  };
+}
+
 /** The model's saved look, or null if nothing was saved yet. */
 export async function readModelLook(model: string, idToken: string): Promise<ModelLook | null> {
   if (!isModelId(model)) throw new Error("Invalid model id");
@@ -58,14 +105,15 @@ export async function readModelLook(model: string, idToken: string): Promise<Mod
   return {
     settings: parseSettings(doc.settings) ?? {},
     background: parseBackground(doc.background) ?? null,
+    camera: parseCamera(doc.camera) ?? null,
     updatedAt: typeof doc.updatedAt === "string" ? doc.updatedAt : null,
   };
 }
 
-/** Save the settings and/or the background choice (what is left out is kept). */
+/** Save the settings, the background choice and/or the camera (what is left out is kept). */
 export async function saveModelLook(
   model: string,
-  change: { settings?: unknown; background?: unknown },
+  change: { settings?: unknown; background?: unknown; camera?: unknown },
   user: string,
   idToken: string,
 ): Promise<ModelLook> {
@@ -75,11 +123,14 @@ export async function saveModelLook(
   if (settings === null) throw new Error("Invalid settings");
   const background = change.background === undefined ? undefined : parseBackground(change.background);
   if (change.background !== undefined && background === undefined) throw new Error("Invalid background");
+  const camera = change.camera === undefined ? undefined : parseCamera(change.camera);
+  if (change.camera !== undefined && camera === undefined) throw new Error("Invalid camera");
 
   const previous = await readModelLook(model, idToken);
   const next: ModelLook = {
     settings: settings ?? previous?.settings ?? {},
     background: background === undefined ? (previous?.background ?? null) : background,
+    camera: camera === undefined ? (previous?.camera ?? null) : camera,
     updatedAt: new Date().toISOString(),
   };
   await commit(
