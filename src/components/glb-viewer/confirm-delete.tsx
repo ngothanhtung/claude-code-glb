@@ -14,10 +14,12 @@ import {
   AlertDialogTitle,
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 
 /**
  * A delete button that asks first: `render` is the button (its content goes in `children`);
  * clicking it opens an alert dialog, and `onConfirm` runs only after "Delete" is chosen.
+ * `tooltip` labels an icon-only button on hover.
  */
 export function ConfirmDelete({
   render,
@@ -26,6 +28,7 @@ export function ConfirmDelete({
   description,
   confirmLabel = "Delete",
   onConfirm,
+  tooltip,
 }: {
   render: ReactElement;
   children?: ReactNode;
@@ -33,11 +36,13 @@ export function ConfirmDelete({
   description: ReactNode;
   confirmLabel?: string;
   onConfirm: () => void;
+  tooltip?: string;
 }) {
   const [open, setOpen] = useState(false);
-  return (
+  const trigger = tooltip ? <TooltipTrigger render={render} /> : render;
+  const dialog = (
     <AlertDialog open={open} onOpenChange={setOpen}>
-      <AlertDialogTrigger render={render}>{children}</AlertDialogTrigger>
+      <AlertDialogTrigger render={trigger}>{children}</AlertDialogTrigger>
       <AlertDialogContent size="sm">
         <AlertDialogHeader>
           <AlertDialogMedia className="bg-destructive/10 text-destructive">
@@ -60,5 +65,12 @@ export function ConfirmDelete({
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>
+  );
+  if (!tooltip) return dialog;
+  return (
+    <Tooltip>
+      {dialog}
+      <TooltipContent>{tooltip}</TooltipContent>
+    </Tooltip>
   );
 }

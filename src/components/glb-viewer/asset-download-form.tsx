@@ -2,11 +2,13 @@
 
 import { useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
-import { Download, Loader2 } from "lucide-react";
+import { Download } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "cn";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Spinner } from "@/components/ui/spinner";
 import { formatBytes } from "@/lib/format";
 import type { GlbInfo } from "@/lib/glb-assets";
 import { modelHref } from "@/lib/asset-paths";
@@ -85,9 +87,9 @@ export function AssetDownloadForm({ onDownloaded, className }: DownloadFormProps
 
   return (
     <form onSubmit={download} className={cn("flex gap-2", className)}>
-      <label htmlFor="glb-url" className="sr-only">
+      <Label htmlFor="glb-url" className="sr-only">
         Download .glb from URL
-      </label>
+      </Label>
       <Input
         id="glb-url"
         type="url"
@@ -98,7 +100,7 @@ export function AssetDownloadForm({ onDownloaded, className }: DownloadFormProps
         className="font-mono text-xs"
       />
       <Button type="submit" size="icon" variant="outline" disabled={downloading || !url.trim()} aria-label="Download">
-        {downloading ? <Loader2 className="animate-spin" /> : <Download />}
+        {downloading ? <Spinner /> : <Download />}
       </Button>
     </form>
   );

@@ -1,11 +1,13 @@
 "use client";
 
 import { useId, useState, type FormEvent } from "react";
-import { Loader2, Plus } from "lucide-react";
+import { Plus } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { modelFolderLabel } from "@/lib/asset-paths";
+import { Spinner } from "@/components/ui/spinner";
+import { Label } from "@/components/ui/label";
 
 type AddResponse = { name: string; replaced: boolean; clips: number } | { error: string; exists?: boolean };
 
@@ -74,9 +76,9 @@ export function AnimationImportForm({
   return (
     <form onSubmit={onSubmit} className="space-y-2 rounded-lg border border-dashed p-2.5">
       <p className="text-xs font-medium">Add animation to this character</p>
-      <label htmlFor={`${id}-url`} className="sr-only">
+      <Label htmlFor={`${id}-url`} className="sr-only">
         Animation GLB URL
-      </label>
+      </Label>
       <Input
         id={`${id}-url`}
         type="url"
@@ -87,9 +89,9 @@ export function AnimationImportForm({
         className="h-8 font-mono text-xs"
       />
       <div className="flex gap-2">
-        <label htmlFor={`${id}-name`} className="sr-only">
+        <Label htmlFor={`${id}-name`} className="sr-only">
           Animation name
-        </label>
+        </Label>
         <Input
           id={`${id}-name`}
           placeholder="Name, e.g. walk"
@@ -107,7 +109,7 @@ export function AnimationImportForm({
           ))}
         </datalist>
         <Button type="submit" size="sm" className="h-8" disabled={saving || !url.trim() || !name.trim()}>
-          {saving ? <Loader2 className="animate-spin" /> : <Plus />}
+          {saving ? <Spinner /> : <Plus />}
           Add
         </Button>
       </div>

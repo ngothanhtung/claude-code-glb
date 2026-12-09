@@ -6,6 +6,7 @@ import { cn } from "cn";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Separator } from "@/components/ui/separator";
 import { Slider } from "@/components/ui/slider";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { FRAME, LOOP_MODES, SPEEDS, type LoopMode, type PlaybackHandle, type PlaybackState } from "./playback";
 import { STAGE_BAR, StageButton } from "./stage-button";
 
@@ -99,24 +100,28 @@ export function AnimationTimeline({
 
   return (
     <div className={cn(STAGE_BAR, "min-w-0 flex-1 basis-96")}>
-      <StageButton label="Previous frame (←)" onClick={() => step(-1)} disabled={!state}>
+      <StageButton label="Previous frame" shortcut="←" onClick={() => step(-1)} disabled={!state}>
         <StepBack />
       </StageButton>
       <StageButton
-        label={playing ? "Pause (Space)" : state?.finished ? "Play again (Space)" : "Play (Space)"}
+        label={playing ? "Pause" : state?.finished ? "Play again" : "Play"}
+        shortcut="Space"
         onClick={() => onPlayingChange(!playing)}
         disabled={!state}
       >
         {playing ? <Pause /> : <Play />}
       </StageButton>
-      <StageButton label="Next frame (→)" onClick={() => step(1)} disabled={!state}>
+      <StageButton label="Next frame" shortcut="→" onClick={() => step(1)} disabled={!state}>
         <StepForward />
       </StageButton>
       <Separator orientation="vertical" className="mx-1 h-5" />
 
-      <span className="max-w-28 shrink-0 truncate px-1 text-xs font-medium" title={name}>
-        {name}
-      </span>
+      <Tooltip>
+        <TooltipTrigger render={<span className="max-w-28 shrink-0 truncate px-1 text-xs font-medium" />}>
+          {name}
+        </TooltipTrigger>
+        <TooltipContent>{name}</TooltipContent>
+      </Tooltip>
       <Slider
         aria-label="Animation time"
         className="mx-2 min-w-16 flex-1"
@@ -131,12 +136,14 @@ export function AnimationTimeline({
           resumeAfterScrub.current = false;
         }}
       />
-      <span
-        className="shrink-0 pr-1 font-mono text-xs text-muted-foreground tabular-nums"
-        title={`Frame ${Math.round(time / FRAME)} of ${Math.round(duration / FRAME)}`}
-      >
-        {seconds(time)} / {seconds(duration)} s · {Math.round(time / FRAME)}/{Math.round(duration / FRAME)}
-      </span>
+      <Tooltip>
+        <TooltipTrigger render={<span className="shrink-0 pr-1 font-mono text-xs text-muted-foreground tabular-nums" />}>
+          {seconds(time)} / {seconds(duration)} s · {Math.round(time / FRAME)}/{Math.round(duration / FRAME)}
+        </TooltipTrigger>
+        <TooltipContent>
+          Time / length · frame {Math.round(time / FRAME)} of {Math.round(duration / FRAME)} (30 fps)
+        </TooltipContent>
+      </Tooltip>
       <Separator orientation="vertical" className="mx-1 h-5" />
 
       <Select items={SPEED_ITEMS} value={String(speed)} onValueChange={(v) => v && onSpeedChange(Number(v))}>

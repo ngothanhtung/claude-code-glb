@@ -3,9 +3,21 @@
 import { useCallback, useEffect, useState } from "react";
 import { Box, Film, RotateCcw, Trash2 } from "lucide-react";
 import { toast } from "sonner";
+import { cn } from "cn";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
+import {
+  Item,
+  ItemActions,
+  ItemContent,
+  ItemDescription,
+  ItemGroup,
+  ItemMedia,
+  ItemTitle,
+} from "@/components/ui/item";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Spinner } from "@/components/ui/spinner";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import type { TrashItem } from "@/lib/asset-trash";
 import { formatBytes, formatDate } from "@/lib/format";
@@ -143,35 +155,37 @@ export function TrashPage() {
           confirmLabel="Empty trash"
           onConfirm={() => void emptyTrash()}
         >
-          <Trash2 />
+          {emptying ? <Spinner /> : <Trash2 />}
           {emptying ? "Emptying…" : "Empty trash"}
         </ConfirmDelete>
       </div>
 
       {items === null ? (
-        <div className="divide-y rounded-xl border">
+        <ItemGroup className="gap-2">
           {Array.from({ length: 4 }, (_, i) => (
-            <div key={i} className="flex items-center gap-4 p-3">
-              <Skeleton className="size-14 rounded-lg" />
-              <div className="flex-1 space-y-2">
+            <Item key={i} variant="outline">
+              <ItemMedia>
+                <Skeleton className="size-14 rounded-lg" />
+              </ItemMedia>
+              <ItemContent className="gap-2">
                 <Skeleton className="h-4 w-1/2" />
                 <Skeleton className="h-3 w-1/4" />
-              </div>
-            </div>
+              </ItemContent>
+            </Item>
           ))}
-        </div>
+        </ItemGroup>
       ) : items.length === 0 ? (
-        <div className="flex flex-col items-center justify-center gap-4 rounded-2xl border-2 border-dashed px-8 py-16 text-center">
-          <div className="flex size-14 items-center justify-center rounded-2xl bg-muted">
-            <Trash2 className="size-6 text-muted-foreground" />
-          </div>
-          <div className="space-y-1">
-            <p className="font-medium">The trash is empty</p>
-            <p className="text-sm text-muted-foreground">Models and animations you delete show up here.</p>
-          </div>
-        </div>
+        <Empty className="flex-none border py-16">
+          <EmptyHeader>
+            <EmptyMedia variant="icon">
+              <Trash2 />
+            </EmptyMedia>
+            <EmptyTitle>The trash is empty</EmptyTitle>
+            <EmptyDescription>Models and animations you delete show up here.</EmptyDescription>
+          </EmptyHeader>
+        </Empty>
       ) : (
-        <ul className="divide-y rounded-xl border">
+        <ItemGroup className="gap-2">
           {items.map((item) => (
             <TrashRow
               key={item.id}
@@ -181,7 +195,7 @@ export function TrashPage() {
               onPurge={() => void purge(item)}
             />
           ))}
-        </ul>
+        </ItemGroup>
       )}
     </main>
   );
@@ -200,8 +214,8 @@ function TrashRow({
 }) {
   const what = item.kind === "model" ? "model" : "animation";
   return (
-    <li className="flex items-center gap-4 p-3 data-busy:opacity-60" data-busy={busy || undefined}>
-      <div className="relative flex size-14 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-muted">
+    <Item variant="outline" role="listitem" className="data-busy:opacity-60" data-busy={busy || undefined}>
+      <ItemMedia className="size-14 overflow-hidden rounded-lg bg-muted">
         {item.thumbnailUrl ? (
           // A pre-sized render from Storage; image optimization adds nothing.
           // eslint-disable-next-line @next/next/no-img-element
@@ -211,27 +225,28 @@ function TrashRow({
         ) : (
           <Film className="size-6 text-muted-foreground" />
         )}
-      </div>
+      </ItemMedia>
 
-      <div className="min-w-0 flex-1 space-y-1">
-        <div className="flex min-w-0 items-center gap-2">
-          <span className={`truncate text-sm font-medium ${item.kind === "model" ? "font-mono text-xs" : ""}`}>
-            {item.name}
-          </span>
+      <ItemContent className="min-w-0">
+        <ItemTitle className="w-full min-w-0">
+          <span className={cn("truncate", item.kind === "model" && "font-mono text-xs")}>{item.name}</span>
           <Badge variant={item.kind === "model" ? "secondary" : "outline"}>{what}</Badge>
-        </div>
-        <p className="truncate text-xs text-muted-foreground">
+        </ItemTitle>
+        <ItemDescription className="truncate text-xs">
           {item.model && (
             <>
               <span className="font-mono">{item.model}</span> ·{" "}
             </>
           )}
           {item.size !== null && `${formatBytes(item.size)} · `}
-          <span title={item.deletedAt ? formatDate(item.deletedAt) : undefined}>Deleted {deletedAgo(item.deletedAt)}</span>
-        </p>
-      </div>
+          <Tooltip>
+            <TooltipTrigger render={<span />}>Deleted {deletedAgo(item.deletedAt)}</TooltipTrigger>
+            {item.deletedAt && <TooltipContent>{formatDate(item.deletedAt)}</TooltipContent>}
+          </Tooltip>
+        </ItemDescription>
+      </ItemContent>
 
-      <div className="flex shrink-0 items-center gap-1">
+      <ItemActions>
         <Tooltip>
           <TooltipTrigger
             render={
@@ -240,7 +255,7 @@ function TrashRow({
             }
           >
             <Button variant="outline" size="sm" disabled={busy || item.conflict} onClick={onRestore}>
-              <RotateCcw />
+              {busy ? <Spinner /> : <RotateCcw />}
               Restore
             </Button>
           </TooltipTrigger>
@@ -268,10 +283,11 @@ function TrashRow({
           }
           confirmLabel="Delete forever"
           onConfirm={onPurge}
+          tooltip="Delete forever"
         >
           <Trash2 />
         </ConfirmDelete>
-      </div>
-    </li>
+      </ItemActions>
+    </Item>
   );
 }

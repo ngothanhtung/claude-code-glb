@@ -18,10 +18,14 @@ import {
   useSortable,
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { ArrowDownUp, CalendarArrowDown, Check, FileBox, GripVertical, Loader2, Rotate3d, Trash2 } from "lucide-react";
+import { ArrowDownUp, CalendarArrowDown, Check, FileBox, GripVertical, Rotate3d, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Spinner } from "@/components/ui/spinner";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { modelHref } from "@/lib/asset-paths";
 import { cn } from "cn";
 import { pageCountFor, useCardSize } from "./gallery-location";
@@ -53,7 +57,7 @@ export function AssetThumb({ item, className }: { item: AssetItem; className?: s
           {item.thumbnailState === "failed" ? (
             <FileBox className="size-5" />
           ) : item.thumbnailState === "rendering" ? (
-            <Loader2 className="size-5 animate-spin" />
+            <Spinner className="size-5" />
           ) : null}
         </div>
       )}
@@ -184,7 +188,7 @@ export function AssetGallery({
           <div className="flex flex-wrap items-center gap-2">
             {pending > 0 && !editing && (
               <span className="mr-2 flex items-center gap-2 text-xs text-muted-foreground">
-                <Loader2 className="size-3.5 animate-spin" />
+                <Spinner className="size-3.5" />
                 Rendering previews · {pending} left
               </span>
             )}
@@ -199,7 +203,7 @@ export function AssetGallery({
                     Cancel
                   </Button>
                   <Button size="sm" onClick={save} disabled={!dirty || saving}>
-                    {saving ? <Loader2 className="animate-spin" /> : <Check />}
+                    {saving ? <Spinner /> : <Check />}
                     Save order
                   </Button>
                 </>
@@ -231,7 +235,7 @@ export function AssetGallery({
           <div className={GRID}>
             {loading &&
               Array.from({ length: 6 }, (_, i) => (
-                <div key={i} className="aspect-[3/4] animate-pulse rounded-xl bg-muted/40" />
+                <Skeleton key={i} className="aspect-[3/4] rounded-xl bg-muted/40" />
               ))}
 
             {visible.map((item, index) => (
@@ -295,30 +299,36 @@ function GalleryCard({ item, index, onDelete }: { item: AssetItem; index: number
       className="group relative fill-mode-both motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-4 motion-safe:duration-500"
     >
       {/* A real link: the model page has its own URL (refresh-safe, middle-click opens a new tab). */}
-      <Link
-        href={modelHref(item.name)}
-        onPointerMove={onPointerMove}
-        onPointerLeave={onPointerLeave}
-        aria-label={`Open ${item.name}`}
-        title={item.name}
-        className="relative block rounded-xl text-left outline-none perspective-[1000px]"
-      >
-        <div className="relative overflow-hidden rounded-xl ring-1 ring-white/5 transition-[translate,scale,transform,box-shadow] duration-300 ease-out transform-[rotateX(var(--rx,0deg))_rotateY(var(--ry,0deg))] group-hover:shadow-[0_22px_45px_-18px_rgb(0_0_0/0.9),0_0_0_1px_rgb(255_255_255/0.14)] group-has-focus-visible:ring-2 group-has-focus-visible:ring-ring motion-safe:group-hover:-translate-y-1.5 motion-safe:group-active:scale-[0.98]">
-          <AssetThumb item={item} className="aspect-[3/4]" />
-          {/* Soft highlight that follows the cursor. */}
-          <div
-            aria-hidden
-            className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_var(--mx,50%)_var(--my,30%),rgb(255_244_230/0.12),transparent_55%)] opacity-0 transition-opacity duration-300 group-hover:opacity-100"
-          />
-          {/* "Opens in 3D" hint. */}
-          <span
-            aria-hidden
-            className="absolute right-2.5 bottom-2.5 flex size-8 translate-y-1 items-center justify-center rounded-full bg-black/55 text-white/90 opacity-0 ring-1 ring-white/15 backdrop-blur transition-[opacity,translate] duration-300 group-hover:translate-y-0 group-hover:opacity-100 group-has-focus-visible:translate-y-0 group-has-focus-visible:opacity-100"
-          >
-            <Rotate3d className="size-4" />
-          </span>
-        </div>
-      </Link>
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <Link
+              href={modelHref(item.name)}
+              onPointerMove={onPointerMove}
+              onPointerLeave={onPointerLeave}
+              aria-label={`Open ${item.name}`}
+              className="relative block rounded-xl text-left outline-none perspective-[1000px]"
+            />
+          }
+        >
+          <div className="relative overflow-hidden rounded-xl ring-1 ring-white/5 transition-[translate,scale,transform,box-shadow] duration-300 ease-out transform-[rotateX(var(--rx,0deg))_rotateY(var(--ry,0deg))] group-hover:shadow-[0_22px_45px_-18px_rgb(0_0_0/0.9),0_0_0_1px_rgb(255_255_255/0.14)] group-has-focus-visible:ring-2 group-has-focus-visible:ring-ring motion-safe:group-hover:-translate-y-1.5 motion-safe:group-active:scale-[0.98]">
+            <AssetThumb item={item} className="aspect-[3/4]" />
+            {/* Soft highlight that follows the cursor. */}
+            <div
+              aria-hidden
+              className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_var(--mx,50%)_var(--my,30%),rgb(255_244_230/0.12),transparent_55%)] opacity-0 transition-opacity duration-300 group-hover:opacity-100"
+            />
+            {/* "Opens in 3D" hint. */}
+            <span
+              aria-hidden
+              className="absolute right-2.5 bottom-2.5 flex size-8 translate-y-1 items-center justify-center rounded-full bg-black/55 text-white/90 opacity-0 ring-1 ring-white/15 backdrop-blur transition-[opacity,translate] duration-300 group-hover:translate-y-0 group-hover:opacity-100 group-has-focus-visible:translate-y-0 group-has-focus-visible:opacity-100"
+            >
+              <Rotate3d className="size-4" />
+            </span>
+          </div>
+        </TooltipTrigger>
+        <TooltipContent className="font-mono">{item.name}</TooltipContent>
+      </Tooltip>
       {onDelete && <DeleteCardButton name={item.name} onDelete={onDelete} />}
     </div>
   );
@@ -336,12 +346,13 @@ function DeleteCardButton({ name, onDelete }: { name: string; onDelete: (name: s
         </>
       }
       onConfirm={() => onDelete(name)}
+      tooltip="Delete model"
       render={
-        <button
-          type="button"
+        <Button
+          variant="ghost"
+          size="icon"
           aria-label={`Delete ${name}`}
-          title="Delete model"
-          className="absolute top-2.5 right-2.5 z-10 flex size-8 items-center justify-center rounded-full bg-black/55 text-white/80 opacity-0 ring-1 ring-white/15 backdrop-blur transition-[opacity,translate,background-color,color] duration-300 outline-none group-hover:opacity-100 hover:bg-destructive hover:text-white focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring motion-safe:group-hover:-translate-y-1.5 data-popup-open:opacity-100"
+          className="absolute top-2.5 right-2.5 z-10 rounded-full bg-black/55 text-white/80 opacity-0 ring-1 ring-white/15 backdrop-blur transition-[opacity,translate,background-color,color] duration-300 group-hover:opacity-100 hover:bg-destructive hover:text-white focus-visible:opacity-100 motion-safe:group-hover:-translate-y-1.5 data-popup-open:opacity-100 dark:hover:bg-destructive"
         />
       }
     >
@@ -359,17 +370,16 @@ function SortableCard({ item, position }: { item: AssetItem; position: number })
       {...attributes}
       {...listeners}
       aria-label={`${item.name}, position ${position}`}
-      title={item.name}
       data-dragging={isDragging || undefined}
       className="group/sort relative cursor-grab touch-none rounded-xl outline-none select-none active:cursor-grabbing data-dragging:z-10"
     >
       <div className="relative overflow-hidden rounded-xl ring-1 ring-white/15 transition-[scale,rotate,box-shadow] duration-200 ease-out group-hover/sort:ring-white/30 group-focus-visible/sort:ring-2 group-focus-visible/sort:ring-ring group-data-dragging/sort:shadow-[0_28px_55px_-15px_rgb(0_0_0/0.95)] group-data-dragging/sort:ring-2 group-data-dragging/sort:ring-primary motion-safe:group-data-dragging/sort:scale-[1.04] motion-safe:group-data-dragging/sort:rotate-1">
         <AssetThumb item={item} className="pointer-events-none aspect-[3/4]" />
       </div>
-      <span className="absolute top-2 left-2 flex h-6 min-w-6 items-center justify-center gap-1 rounded-md bg-black/60 px-1.5 text-xs font-medium text-white tabular-nums backdrop-blur">
-        <GripVertical className="size-3 text-white/60" />
+      <Badge className="absolute top-2 left-2 h-6 rounded-md bg-black/60 px-1.5 text-white tabular-nums backdrop-blur">
+        <GripVertical className="text-white/60" />
         {position}
-      </span>
+      </Badge>
     </div>
   );
 }

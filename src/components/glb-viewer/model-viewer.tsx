@@ -14,12 +14,11 @@ import {
   Check,
   ChevronDown,
   ChevronsDown,
-  Footprints,
-  Hand,
   Focus,
+  Footprints,
   Grid3x3,
+  Hand,
   Lightbulb,
-  Loader2,
   Maximize,
   Minimize,
   Pause,
@@ -29,9 +28,10 @@ import {
   RotateCw,
   Sun,
   Trash2,
+  TriangleAlert,
+  type LucideIcon,
   Upload,
   Wind,
-  type LucideIcon,
 } from "lucide-react";
 import { toast } from "sonner";
 import { AnimationImportForm } from "./animation-import-form";
@@ -57,11 +57,16 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
-import { cn } from "cn";
+import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
+import { Label } from "@/components/ui/label";
 import { Separator } from "@/components/ui/separator";
+import { Skeleton } from "@/components/ui/skeleton";
 import { Slider } from "@/components/ui/slider";
+import { Spinner } from "@/components/ui/spinner";
 import { Switch } from "@/components/ui/switch";
+import { Toggle } from "@/components/ui/toggle";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { cn } from "cn";
 import { assetId, modelFolderLabel, modelFrontAxis } from "@/lib/asset-paths";
 import { formatBytes, formatDate } from "@/lib/format";
 import { LIGHTING, LIGHTING_GROUPS, LIGHTING_IDS, type LightingId } from "./lighting";
@@ -337,17 +342,22 @@ export default function ModelViewer({ model, onDropModel }: ModelViewerProps) {
 
             {error && (
               <div className="absolute inset-0 flex items-center justify-center p-6">
-                <div className="max-w-sm space-y-2 rounded-xl border bg-background/90 p-5 text-center text-sm shadow-lg backdrop-blur">
-                  <p className="font-medium">Couldn&apos;t load this model</p>
-                  <p className="text-muted-foreground">{error}</p>
-                </div>
+                <Empty className="max-w-sm flex-none border border-solid bg-background/90 shadow-lg backdrop-blur">
+                  <EmptyHeader>
+                    <EmptyMedia variant="icon" className="bg-destructive/10 text-destructive">
+                      <TriangleAlert />
+                    </EmptyMedia>
+                    <EmptyTitle>Couldn&apos;t load this model</EmptyTitle>
+                    <EmptyDescription className="break-words">{error}</EmptyDescription>
+                  </EmptyHeader>
+                </Empty>
               </div>
             )}
 
             {loading && !error && (
               <div className="absolute inset-0 flex items-center justify-center bg-background/60 backdrop-blur-sm">
                 <div className="flex items-center gap-2 text-sm text-muted-foreground">
-                  <Loader2 className="size-4 animate-spin" />
+                  <Spinner className="size-4" />
                   Loading model…
                 </div>
               </div>
@@ -426,7 +436,6 @@ export default function ModelViewer({ model, onDropModel }: ModelViewerProps) {
                     {/* One line when collapsed; the full name when expanded. */}
                     <p
                       className={cn("font-mono text-xs", settings.infoExpanded ? "break-all" : "truncate")}
-                      title={model.name}
                     >
                       {model.name}
                     </p>
@@ -466,7 +475,7 @@ export default function ModelViewer({ model, onDropModel }: ModelViewerProps) {
                             </div>
                           </>
                         ) : (
-                          <div className="h-24 animate-pulse rounded-lg bg-muted" />
+                          <Skeleton className="h-24 rounded-lg" />
                         )}
                         {/* Library models only (a local file isn't in the library). */}
                         {model.source === "asset" && (
@@ -642,18 +651,27 @@ export default function ModelViewer({ model, onDropModel }: ModelViewerProps) {
                           const Icon = MOTION_ICONS[motion.id] ?? PersonStanding;
                           return (
                             <div key={id} className="group/tile relative">
-                              <button
-                                onClick={() => {
-                                  setActiveAnimation(active ? null : id);
-                                  setPlaying(true);
-                                }}
-                                aria-pressed={active}
-                                title={`${modelFolderLabel(characterId!)}/animations/${motion.file}.glb`}
-                                className="group/motion relative flex aspect-[4/3] w-full flex-col items-center justify-center gap-2 rounded-lg bg-black/40 ring-1 ring-white/5 transition-[background-color,box-shadow] outline-none hover:bg-black/60 hover:ring-white/15 focus-visible:ring-2 focus-visible:ring-ring aria-pressed:bg-primary/15 aria-pressed:ring-primary/60"
-                              >
-                                <Icon className="size-6 text-muted-foreground transition-[color,scale] group-hover/motion:scale-110 group-hover/motion:text-foreground group-aria-pressed/motion:text-primary" />
-                                <span className="text-xs font-medium">{motion.label}</span>
-                              </button>
+                              <Tooltip>
+                                <TooltipTrigger
+                                  render={
+                                    <Toggle
+                                      variant="outline"
+                                      pressed={active}
+                                      onPressedChange={(pressed) => {
+                                        setActiveAnimation(pressed ? id : null);
+                                        setPlaying(true);
+                                      }}
+                                      className="aspect-[4/3] h-auto w-full flex-col gap-2 aria-pressed:border-primary/60 aria-pressed:bg-primary/15"
+                                    />
+                                  }
+                                >
+                                  <Icon className="size-6! text-muted-foreground transition-[color,scale] group-hover/toggle:scale-110 group-hover/toggle:text-foreground group-aria-pressed/toggle:text-primary" />
+                                  <span className="text-xs">{motion.label}</span>
+                                </TooltipTrigger>
+                                <TooltipContent>
+                                  <span className="font-mono">{`${modelFolderLabel(characterId!)}/animations/${motion.file}.glb`}</span>
+                                </TooltipContent>
+                              </Tooltip>
                               <ConfirmDelete
                                 title={`Remove "${motion.label}"?`}
                                 description={
@@ -670,9 +688,9 @@ export default function ModelViewer({ model, onDropModel }: ModelViewerProps) {
                                     size="icon-xs"
                                     className="absolute top-1.5 right-1.5 text-muted-foreground opacity-0 transition-opacity group-hover/tile:opacity-100 hover:text-destructive focus-visible:opacity-100 data-popup-open:opacity-100"
                                     aria-label={`Remove ${motion.label}`}
-                                    title={`Remove ${motion.label}`}
                                   />
                                 }
+                                tooltip={`Remove ${motion.label}`}
                               >
                                 <Trash2 />
                               </ConfirmDelete>
@@ -712,18 +730,18 @@ export default function ModelViewer({ model, onDropModel }: ModelViewerProps) {
                         {stats.animations.map((name, i) => {
                           const active = name === activeAnimation;
                           return (
-                            <button
+                            <Toggle
                               key={`${name}-${i}`}
-                              onClick={() => {
-                                setActiveAnimation(active ? null : name);
+                              pressed={active}
+                              onPressedChange={(pressed) => {
+                                setActiveAnimation(pressed ? name : null);
                                 setPlaying(true);
                               }}
-                              className="flex w-full items-center justify-between rounded-md px-2 py-1.5 text-left text-sm transition-colors hover:bg-muted data-[active=true]:bg-muted"
-                              data-active={active}
+                              className="w-full justify-between font-normal"
                             >
                               <span className="truncate">{name || `Animation ${i + 1}`}</span>
                               {active && <Badge variant="secondary">{playing ? "Playing" : "Paused"}</Badge>}
-                            </button>
+                            </Toggle>
                           );
                         })}
                       </div>
@@ -793,7 +811,7 @@ function DeleteModelButton({ name }: { name: string }) {
       onConfirm={() => void remove()}
       render={<Button variant="ghost" size="sm" className="w-full text-muted-foreground" disabled={deleting} />}
     >
-      {deleting ? <Loader2 className="animate-spin" /> : <Trash2 />}
+      {deleting ? <Spinner /> : <Trash2 />}
       Delete model
     </ConfirmDelete>
   );
@@ -823,16 +841,13 @@ function SwitchRow({
   onChange: (v: boolean) => void;
 }) {
   return (
-    <label
-      data-disabled={disabled || undefined}
-      className="flex cursor-pointer items-center justify-between data-disabled:cursor-not-allowed data-disabled:opacity-50"
-    >
+    <Label className="cursor-pointer justify-between font-normal has-disabled:cursor-not-allowed has-disabled:opacity-50">
       <span className="flex items-center gap-2 text-muted-foreground">
         {icon}
         {label}
       </span>
       <Switch checked={checked} disabled={disabled} onCheckedChange={onChange} />
-    </label>
+    </Label>
   );
 }
 
@@ -915,9 +930,12 @@ function BackgroundCard({ background, onUpload }: { background: Background | nul
       <CardHeader>
         <CardTitle className="flex items-center justify-between gap-2">
           Background
-          <span className="truncate text-xs font-normal text-muted-foreground" title={background?.name}>
-            {background?.name ?? "None"}
-          </span>
+          <Tooltip>
+            <TooltipTrigger render={<span className="truncate text-xs font-normal text-muted-foreground" />}>
+              {background?.name ?? "None"}
+            </TooltipTrigger>
+            <TooltipContent>{background?.name ?? "No background"}</TooltipContent>
+          </Tooltip>
         </CardTitle>
       </CardHeader>
       <CardContent className="space-y-2.5 text-sm">
@@ -929,7 +947,7 @@ function BackgroundCard({ background, onUpload }: { background: Background | nul
 
           {presets === null
             ? Array.from({ length: 2 }, (_, i) => (
-                <div key={i} className="aspect-video animate-pulse rounded-md bg-muted" aria-hidden />
+                <Skeleton key={i} className="aspect-video" />
               ))
             : presets.items.map((preset) => (
                 <BackgroundTile
@@ -950,14 +968,14 @@ function BackgroundCard({ background, onUpload }: { background: Background | nul
             </BackgroundTile>
           )}
 
-          <button
-            type="button"
+          <Button
+            variant="outline"
             onClick={onUpload}
-            className="flex aspect-video flex-col items-center justify-center gap-0.5 rounded-md border border-dashed text-[11px] text-muted-foreground transition-colors outline-none hover:border-foreground/40 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+            className="aspect-video h-auto flex-col gap-0.5 border-dashed text-[11px] font-normal text-muted-foreground"
           >
             <Upload className="size-3.5" />
             {upload ? "Replace" : "Upload"}
-          </button>
+          </Button>
         </div>
 
         {presets?.manifestError ? (
@@ -988,12 +1006,11 @@ function BackgroundTile({
     <Tooltip>
       <TooltipTrigger
         render={
-          <button
-            type="button"
-            aria-pressed={selected}
+          <Toggle
+            pressed={selected}
+            onPressedChange={onClick}
             aria-label={label}
-            onClick={onClick}
-            className="relative flex aspect-video items-center justify-center overflow-hidden rounded-md ring-1 ring-border transition-shadow outline-none hover:ring-foreground/40 focus-visible:ring-2 focus-visible:ring-ring aria-pressed:ring-2 aria-pressed:ring-primary"
+            className="relative aspect-video h-auto overflow-hidden rounded-md p-0 ring-1 ring-border hover:ring-foreground/40 aria-pressed:bg-transparent aria-pressed:ring-2 aria-pressed:ring-primary"
           />
         }
       >

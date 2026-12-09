@@ -2,13 +2,15 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { useRouter } from "next/navigation";
-import { Bone, Loader2, RotateCcw, Save, Undo2, X } from "lucide-react";
+import { Bone, RotateCcw, Save, Undo2, X } from "lucide-react";
 import { toast } from "sonner";
 import type * as THREE from "three";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
+import { Label } from "@/components/ui/label";
+import { Spinner } from "@/components/ui/spinner";
 import { modelFolderLabel, modelHref, type FrontAxis } from "@/lib/asset-paths";
 import { notifyAssetsChanged } from "../viewer-stores";
 import {
@@ -289,7 +291,7 @@ export function AutoRigCard({ rig }: { rig: AutoRig }) {
 
         {rig.phase === "building" && (
           <p className="flex items-center gap-2 text-xs text-muted-foreground">
-            <Loader2 className="size-4 animate-spin" />
+            <Spinner className="size-4" />
             {rig.progress}…
           </p>
         )}
@@ -312,7 +314,7 @@ export function AutoRigCard({ rig }: { rig: AutoRig }) {
               </Button>
             </div>
             <Button size="sm" className="w-full" onClick={() => void rig.save()} disabled={rig.phase === "saving"}>
-              {rig.phase === "saving" ? <Loader2 className="animate-spin" /> : <Save />}
+              {rig.phase === "saving" ? <Spinner /> : <Save />}
               Save as new model
             </Button>
             <p className="text-[11px] text-muted-foreground">
@@ -337,9 +339,9 @@ function Legend({ color, children }: { color: string; children: string }) {
 
 function SwitchLine({ label, checked, onChange }: { label: string; checked: boolean; onChange: (v: boolean) => void }) {
   return (
-    <label className="flex items-center justify-between text-xs">
+    <Label className="justify-between text-xs font-normal">
       {label}
       <Switch checked={checked} onCheckedChange={onChange} size="sm" />
-    </label>
+    </Label>
   );
 }

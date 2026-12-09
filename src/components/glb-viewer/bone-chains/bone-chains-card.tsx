@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
-import { Check, Link2, Loader2, Plus, Save, Trash2, Undo2, X } from "lucide-react";
+import { Check, Link2, Plus, Save, Trash2, Undo2, X } from "lucide-react";
 import { toast } from "sonner";
 import * as THREE from "three";
 import { Button } from "@/components/ui/button";
@@ -9,6 +9,8 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Slider } from "@/components/ui/slider";
 import { Switch } from "@/components/ui/switch";
+import { Label } from "@/components/ui/label";
+import { Spinner } from "@/components/ui/spinner";
 import { modelFolderLabel, modelHref, type FrontAxis } from "@/lib/asset-paths";
 import { ConfirmDelete } from "../confirm-delete";
 import { notifyAssetsChanged } from "../viewer-stores";
@@ -318,10 +320,10 @@ export function BoneChainsCard({ tool }: { tool: BoneChains }) {
               </div>
             ))}
             {tool.chains.length > 0 && (
-              <label className="flex items-center justify-between text-xs">
+              <Label className="justify-between text-xs font-normal">
                 Show reach on the model
                 <Switch checked={tool.influence} onCheckedChange={tool.setInfluence} size="sm" />
-              </label>
+              </Label>
             )}
             <div className="grid grid-cols-2 gap-2">
               <Button variant="outline" size="sm" onClick={tool.newChain} disabled={tool.phase === "saving"}>
@@ -339,7 +341,7 @@ export function BoneChainsCard({ tool }: { tool: BoneChains }) {
               onClick={() => void tool.save()}
               disabled={tool.chains.length === 0 || tool.phase === "saving"}
             >
-              {tool.phase === "saving" ? <Loader2 className="animate-spin" /> : <Save />}
+              {tool.phase === "saving" ? <Spinner /> : <Save />}
               Save as new model
             </Button>
             <p className="text-[11px] text-muted-foreground">

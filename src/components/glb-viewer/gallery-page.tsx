@@ -106,7 +106,7 @@ export function GalleryPage() {
       ) : (
         <EmptyState
           title="Drop a .glb file here"
-          hint="or click to browse — files never leave your browser"
+          hint="Or choose one from your computer — files never leave your browser."
           onBrowse={pick}
         />
       )}

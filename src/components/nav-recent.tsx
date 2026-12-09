@@ -22,6 +22,7 @@ import {
 } from "@/components/ui/sidebar";
 import { removeRecentModel, useRecentModels } from "@/components/glb-viewer/recent-models";
 import { assetNameFromId, modelHref } from "@/lib/asset-paths";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 
 /** Library models opened lately in this browser, with open / copy link / forget actions. */
 export function NavRecent() {
@@ -38,10 +39,17 @@ export function NavRecent() {
           const href = modelHref(assetNameFromId(id));
           return (
             <SidebarMenuItem key={id}>
-              <SidebarMenuButton isActive={pathname === href} render={<Link href={href} title={id} />}>
-                <Box />
-                <span className="font-mono text-xs">{id}</span>
-              </SidebarMenuButton>
+              <Tooltip>
+                <TooltipTrigger
+                  render={<SidebarMenuButton isActive={pathname === href} render={<Link href={href} />} />}
+                >
+                  <Box />
+                  <span className="font-mono text-xs">{id}</span>
+                </TooltipTrigger>
+                <TooltipContent side="right" className="font-mono">
+                  {id}
+                </TooltipContent>
+              </Tooltip>
               <DropdownMenu>
                 <DropdownMenuTrigger render={<SidebarMenuAction showOnHover className="aria-expanded:bg-muted" />}>
                   <MoreHorizontal />

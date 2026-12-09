@@ -4,13 +4,13 @@ import { useEffect, useState, type ComponentProps, type FormEvent } from "react"
 import { cn } from "cn";
 import { FirebaseError } from "firebase/app";
 import { onAuthStateChanged, sendPasswordResetEmail, signInWithEmailAndPassword } from "firebase/auth";
-import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { firebaseAuth, writeSessionCookie } from "@/lib/firebase-client";
+import { Spinner } from "@/components/ui/spinner";
 
 /** Where to go after signing in: the ?next= path, if it's one of ours. */
 function nextPath(): string {
@@ -118,14 +118,16 @@ export function LoginForm({ className, ...props }: ComponentProps<"div">) {
               <Field data-invalid={passwordError ? true : undefined}>
                 <div className="flex items-center">
                   <FieldLabel htmlFor="password">Password</FieldLabel>
-                  <button
+                  <Button
                     type="button"
+                    variant="link"
+                    size="sm"
                     onClick={() => void resetPassword()}
                     disabled={disabled}
-                    className="ml-auto text-sm text-foreground underline-offset-4 hover:underline disabled:opacity-50"
+                    className="ml-auto h-auto p-0 text-sm text-foreground"
                   >
                     Forgot your password?
-                  </button>
+                  </Button>
                 </div>
                 <Input
                   id="password"
@@ -141,7 +143,7 @@ export function LoginForm({ className, ...props }: ComponentProps<"div">) {
               </Field>
               <Field>
                 <Button type="submit" disabled={disabled}>
-                  {disabled && <Loader2 className="animate-spin" />}
+                  {disabled && <Spinner />}
                   {checking ? "Checking session…" : "Login"}
                 </Button>
                 <FieldDescription className="text-center">

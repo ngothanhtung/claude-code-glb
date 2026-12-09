@@ -1,21 +1,26 @@
 import type { ReactNode } from "react";
 import { Upload } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 
 export function EmptyState({ title, hint, onBrowse }: { title: ReactNode; hint: ReactNode; onBrowse: () => void }) {
   return (
     <div className="flex h-full items-center justify-center p-6">
-      <button
-        onClick={onBrowse}
-        className="group flex w-full max-w-md flex-col items-center gap-4 rounded-2xl border-2 border-dashed border-border px-8 py-14 text-center transition-colors hover:border-primary/50 hover:bg-muted/30"
-      >
-        <div className="flex size-14 items-center justify-center rounded-2xl bg-muted transition-transform group-hover:scale-105">
-          <Upload className="size-6 text-muted-foreground" />
-        </div>
-        <div className="space-y-1">
-          <p className="font-medium">{title}</p>
-          <p className="text-sm text-muted-foreground">{hint}</p>
-        </div>
-      </button>
+      <Empty className="max-w-md flex-none border py-14">
+        <EmptyHeader>
+          <EmptyMedia variant="icon">
+            <Upload />
+          </EmptyMedia>
+          <EmptyTitle>{title}</EmptyTitle>
+          <EmptyDescription>{hint}</EmptyDescription>
+        </EmptyHeader>
+        <EmptyContent>
+          <Button onClick={onBrowse}>
+            <Upload />
+            Choose a .glb file
+          </Button>
+        </EmptyContent>
+      </Empty>
     </div>
   );
 }

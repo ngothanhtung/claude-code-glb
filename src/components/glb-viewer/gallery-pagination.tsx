@@ -1,10 +1,16 @@
 "use client";
 
-import type { MouseEvent, ReactNode } from "react";
-import Link from "next/link";
-import { ChevronLeft, ChevronRight, ImageIcon } from "lucide-react";
-import { buttonVariants } from "@/components/ui/button";
-import { cn } from "cn";
+import type { MouseEvent } from "react";
+import { ImageIcon } from "lucide-react";
+import {
+  Pagination,
+  PaginationContent,
+  PaginationEllipsis,
+  PaginationItem,
+  PaginationLink,
+  PaginationNext,
+  PaginationPrevious,
+} from "@/components/ui/pagination";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Slider } from "@/components/ui/slider";
 import { CARD_SIZE, galleryHref, PAGE_SIZES, setCardSize, useCardSize } from "./gallery-location";
@@ -40,10 +46,7 @@ export function GalleryPagination({
   const last = Math.min(page * pageSize, total);
 
   return (
-    <nav
-      aria-label="Gallery pages"
-      className="mt-8 flex flex-col items-center gap-3 border-t pt-4 sm:flex-row sm:justify-between"
-    >
+    <div className="mt-8 flex flex-col items-center gap-3 border-t pt-4 sm:flex-row sm:justify-between">
       <div className="flex items-center gap-4 text-sm text-muted-foreground">
         <p className="tabular-nums">
           Showing {first}–{last} of {total}
@@ -67,84 +70,55 @@ export function GalleryPagination({
         )}
       </div>
       {pageCount > 1 && (
-        <div className="flex items-center gap-1">
-          <PageLink page={page - 1} disabled={page <= 1} onNavigate={onNavigate} label="Previous page" className="pl-1.5">
-            <ChevronLeft />
-            <span className="hidden sm:inline">Previous</span>
-          </PageLink>
-          {pageList(page, pageCount).map((item, i) =>
-            item === "gap" ? (
-              <span key={`gap-${i}`} aria-hidden className="w-6 text-center text-sm text-muted-foreground">
-                …
-              </span>
-            ) : (
-              <PageLink
-                key={item}
-                page={item}
-                current={item === page}
-                onNavigate={onNavigate}
-                label={`Page ${item}`}
-                className="min-w-8 px-2 tabular-nums"
-              >
-                {item}
-              </PageLink>
-            ),
-          )}
-          <PageLink page={page + 1} disabled={page >= pageCount} onNavigate={onNavigate} label="Next page" className="pr-1.5">
-            <span className="hidden sm:inline">Next</span>
-            <ChevronRight />
-          </PageLink>
-        </div>
+        <Pagination aria-label="Gallery pages" className="mx-0 w-auto">
+          <PaginationContent>
+            <PaginationItem>
+              <PaginationPrevious {...pageLinkProps(page - 1, { disabled: page <= 1, onNavigate })} aria-label="Previous page" />
+            </PaginationItem>
+            {pageList(page, pageCount).map((item, i) => (
+              <PaginationItem key={item === "gap" ? `gap-${i}` : item}>
+                {item === "gap" ? (
+                  <PaginationEllipsis />
+                ) : (
+                  <PaginationLink
+                    {...pageLinkProps(item, { current: item === page, onNavigate })}
+                    isActive={item === page}
+                    aria-label={`Page ${item}`}
+                    className="tabular-nums"
+                  >
+                    {item}
+                  </PaginationLink>
+                )}
+              </PaginationItem>
+            ))}
+            <PaginationItem>
+              <PaginationNext {...pageLinkProps(page + 1, { disabled: page >= pageCount, onNavigate })} aria-label="Next page" />
+            </PaginationItem>
+          </PaginationContent>
+        </Pagination>
       )}
       <CardSizeSlider />
-    </nav>
+    </div>
   );
 }
 
-function PageLink({
-  page,
-  current,
-  disabled,
-  onNavigate,
-  label,
-  className,
-  children,
-}: {
-  page: number;
-  current?: boolean;
-  disabled?: boolean;
-  onNavigate: (page: number) => void;
-  label: string;
-  className?: string;
-  children: ReactNode;
-}) {
-  const classes = cn(buttonVariants({ variant: current ? "outline" : "ghost" }), className);
-  if (disabled) {
-    return (
-      <span aria-disabled className={cn(classes, "pointer-events-none opacity-40")}>
-        {children}
-      </span>
-    );
-  }
-
-  const onClick = (e: MouseEvent<HTMLAnchorElement>) => {
-    if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return; // new tab / window
-    e.preventDefault();
-    if (!current) onNavigate(page);
+/**
+ * Props for a page link: a real href (Cmd/Ctrl/middle-click open it in a new tab) whose plain
+ * click switches in place. A disabled one (no previous / next page) has no href.
+ */
+function pageLinkProps(
+  page: number,
+  { current, disabled, onNavigate }: { current?: boolean; disabled?: boolean; onNavigate: (page: number) => void },
+) {
+  if (disabled) return { "aria-disabled": true, className: "pointer-events-none opacity-40" };
+  return {
+    href: galleryHref(page),
+    onClick: (e: MouseEvent<HTMLAnchorElement>) => {
+      if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return; // new tab / window
+      e.preventDefault();
+      if (!current) onNavigate(page);
+    },
   };
-
-  return (
-    <Link
-      href={galleryHref(page)}
-      prefetch={false}
-      onClick={onClick}
-      aria-label={label}
-      aria-current={current ? "page" : undefined}
-      className={classes}
-    >
-      {children}
-    </Link>
-  );
 }
 
 /** First, last, and the current page ±1, with gaps — never more than 7 slots. */

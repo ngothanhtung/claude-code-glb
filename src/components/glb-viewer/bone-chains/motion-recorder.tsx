@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useFrame } from "@react-three/fiber";
-import { Circle, Loader2, Repeat, Save, Square, Undo2, Video, X } from "lucide-react";
+import { Circle, Repeat, Save, Square, Undo2, Video, X } from "lucide-react";
 import { toast } from "sonner";
 import * as THREE from "three";
 import { GLTFExporter } from "three/examples/jsm/exporters/GLTFExporter.js";
@@ -12,6 +12,8 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Slider } from "@/components/ui/slider";
 import { Switch } from "@/components/ui/switch";
+import { Label } from "@/components/ui/label";
+import { Spinner } from "@/components/ui/spinner";
 import { chainBonesOf } from "./bone-chains-card";
 import { modelBones } from "./chains";
 import type { PoseHandlesProps, Recorder } from "./pose-handles";
@@ -267,10 +269,10 @@ export function RecordMotionCard({ tool }: { tool: MotionRecorder }) {
               Drag the yellow joints on the model. Let go and they swing back; flick them for a flutter. A body
               animation can play meanwhile.
             </p>
-            <label className="flex items-center justify-between text-xs">
+            <Label className="justify-between text-xs font-normal">
               Swing back when released
               <Switch checked={tool.spring} onCheckedChange={tool.setSpring} size="sm" />
-            </label>
+            </Label>
             {tool.spring && (
               <div className="space-y-1">
                 <p className="flex justify-between text-[11px] text-muted-foreground">
@@ -287,13 +289,13 @@ export function RecordMotionCard({ tool }: { tool: MotionRecorder }) {
                 />
               </div>
             )}
-            <label className="flex items-center justify-between text-xs">
+            <Label className="justify-between text-xs font-normal">
               <span className="flex items-center gap-1.5">
                 <Repeat className="size-3.5" />
                 Seamless loop
               </span>
               <Switch checked={tool.seamless} onCheckedChange={tool.setSeamless} size="sm" />
-            </label>
+            </Label>
             {tool.phase === "posing" ? (
               <div className="grid grid-cols-[1fr_auto] gap-2">
                 <Button size="sm" onClick={tool.record}>
@@ -332,7 +334,7 @@ export function RecordMotionCard({ tool }: { tool: MotionRecorder }) {
               </Button>
             </div>
             <Button size="sm" className="w-full" onClick={() => void tool.save()} disabled={tool.phase === "saving" || !tool.name.trim()}>
-              {tool.phase === "saving" ? <Loader2 className="animate-spin" /> : <Save />}
+              {tool.phase === "saving" ? <Spinner /> : <Save />}
               Save animation
             </Button>
           </>
