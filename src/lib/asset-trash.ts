@@ -1,17 +1,26 @@
 /**
  * Deleting is reversible and instant: only the Firestore records move into the "trash"
  * collection — with the gallery position, for a model — while the files stay where they are
- * in Storage. Restoring moves the record back; deleting forever (purgeTrash) removes the
- * files too.
+ * in Storage. A trashed model keeps its subcollections (animations, own backgrounds, settings) under
+ * models/<id>, so restoring brings them back with it. Restoring moves the record back;
+ * deleting forever (purgeTrash) removes the files and those subcollections too.
  *
  *   trash/<time>-<model id>               { kind: "model", entry, index, deletedAt }
  *   trash/anim-<time>-<model id>-<name>   { kind: "animation", entry, deletedAt }
  */
 
 import { readManifest, writeManifest, parseManifestEntry, type ManifestStore } from "./asset-manifest.ts";
-import { ANIMATIONS_FOLDER, MODELS_PATH, assetId, storagePaths } from "./asset-paths.ts";
+import {
+  ANIMATIONS_FOLDER,
+  MODELS_PATH,
+  assetId,
+  modelAnimationsCollection,
+  modelBackgroundsCollection,
+  modelSettingsCollection,
+  storagePaths,
+} from "./asset-paths.ts";
 import { deleteObject, listObjects } from "./firebase-storage.ts";
-import { commit, getDocument, listDocuments, queryEquals, type Write } from "./firestore-rest.ts";
+import { commit, getDocument, listDocuments, queryCollectionGroup, type Write } from "./firestore-rest.ts";
 import { sanitizeFileName } from "./glb-assets.ts";
 
 export const TRASH = "trash";
@@ -69,8 +78,6 @@ export type TrashItem = {
 type TrashDoc = { id: string; data: Record<string, unknown> };
 type AnimationEntry = { model: string; name: string; path: string; size?: number };
 
-const ANIMATIONS = "animations";
-
 function animationEntry(doc: TrashDoc): AnimationEntry | null {
   if (doc.data.kind !== "animation") return null;
   const entry = doc.data.entry as Partial<AnimationEntry> | undefined;
@@ -86,10 +93,10 @@ export async function listTrash(idToken: string): Promise<TrashItem[]> {
   const [trash, models, animations] = await Promise.all([
     listDocuments(TRASH, idToken),
     listDocuments("models", idToken),
-    listDocuments(ANIMATIONS, idToken),
+    queryCollectionGroup(ANIMATIONS_FOLDER, idToken),
   ]);
   const liveModels = new Set(models.map((d) => d.id));
-  const liveAnimations = new Set(animations.map((d) => d.id));
+  const liveAnimations = new Set(animations.map((d) => d.path)); // models/<id>/animations/<name>
   const items: TrashItem[] = [];
   for (const doc of trash) {
     const deletedAt = typeof doc.data.deletedAt === "string" ? doc.data.deletedAt : "";
@@ -117,7 +124,7 @@ export async function listTrash(idToken: string): Promise<TrashItem[]> {
         size: typeof animation.size === "number" ? animation.size : null,
         deletedAt,
         thumbnailUrl: null,
-        conflict: liveAnimations.has(`${animation.model}~${animation.name}`),
+        conflict: liveAnimations.has(`${modelAnimationsCollection(animation.model)}/${animation.name}`),
       });
     }
   }
@@ -126,7 +133,7 @@ export async function listTrash(idToken: string): Promise<TrashItem[]> {
 
 /**
  * Delete trash items forever ("all" empties the trash): their records and their files in
- * Storage — a model with its thumbnail and animations. Files that something else uses
+ * Storage — a model with its thumbnail, animations and own backgrounds. Files that something else uses
  * again (a model or animation re-added under the same name, or another trash item of it)
  * are kept.
  */
@@ -137,7 +144,7 @@ export async function purgeTrash(ids: string[] | "all", idToken: string): Promis
   const paths = new Set<string>();
   const writes: Write[] = [];
 
-  // Models: the whole folder goes, with the animation records that still point into it.
+  // Models: the whole folder goes, with the records under models/<id> that point into it.
   const freed = new Set<string>();
   for (const doc of all.filter((d) => purge.has(d.id))) {
     const entry = modelEntry(doc);
@@ -153,8 +160,9 @@ export async function purgeTrash(ids: string[] | "all", idToken: string): Promis
     paths.add(files.model);
     paths.add(files.thumbnail);
     for (const path of await listObjects(`${files.folder}/${ANIMATIONS_FOLDER}/`, idToken)) paths.add(path);
-    for (const doc of await queryEquals(ANIMATIONS, "model", id, idToken)) {
-      writes.push({ delete: { collection: ANIMATIONS, id: doc.id } });
+    for (const path of await listObjects(`${files.backgrounds}/`, idToken)) paths.add(path);
+    for (const collection of [modelAnimationsCollection(id), modelBackgroundsCollection(id), modelSettingsCollection(id)]) {
+      for (const doc of await listDocuments(collection, idToken)) writes.push({ delete: { collection, id: doc.id } });
     }
   }
   // Trashed animations of those models have lost their files: they go too.
@@ -168,7 +176,7 @@ export async function purgeTrash(ids: string[] | "all", idToken: string): Promis
     if (!entry || freed.has(entry.model) || !entry.path.startsWith(`${MODELS_PATH}/`)) continue;
     const inUse =
       kept().some((other) => animationEntry(other)?.path === entry.path) ||
-      (await getDocument(ANIMATIONS, `${entry.model}~${entry.name}`, idToken)) !== null;
+      (await getDocument(modelAnimationsCollection(entry.model), entry.name, idToken)) !== null;
     if (!inUse) paths.add(entry.path);
   }
 

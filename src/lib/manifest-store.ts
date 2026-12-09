@@ -1,13 +1,14 @@
 import { parseManifestEntry, type ListStore, type ManifestStore } from "./asset-manifest.ts";
-import { assetId } from "./asset-paths.ts";
-import { parseBackgroundEntry, type BackgroundEntry } from "./backgrounds.ts";
+import { assetId, modelBackgroundsCollection } from "./asset-paths.ts";
+import { parseBackgroundEntry, type BackgroundEntry, type BackgroundScope } from "./backgrounds.ts";
 import { commit, isValidDocumentId, listDocuments, type Write } from "./firestore-rest.ts";
 
 /**
  * Ordered lists in Firestore, one document per item with an `order` field:
  *
- *   models/<model id>        { name, size, added, modified, url, generator?, thumbnail?, order }
- *   backgrounds/<file name>  { file, name, added, url, order }
+ *   models/<model id>                     { name, size, added, modified, url, generator?, thumbnail?, order }
+ *   backgrounds/<file name>               { file, name, added, url, order }   shared backgrounds
+ *   models/<model id>/backgrounds/<file>  { file, name, added, url, order }   a model's own
  *
  * Reads and writes run as the signed-in user (their ID token), so firestore.rules applies.
  * Edit `order` (or a background's `name`) in the Firebase console to rearrange by hand.
@@ -59,7 +60,8 @@ export function modelsStore(token: string): ManifestStore {
   return orderedCollection("models", token, (e) => assetId(e.name), parseManifestEntry);
 }
 
-/** The preset backgrounds, in viewer order. */
-export function backgroundsStore(token: string): ListStore<BackgroundEntry> {
-  return orderedCollection("backgrounds", token, (e) => e.file, parseBackgroundEntry);
+/** The shared backgrounds (or, with a model, that model's own), in viewer order. */
+export function backgroundsStore(token: string, scope: BackgroundScope = { model: null }): ListStore<BackgroundEntry> {
+  const collection = scope.model ? modelBackgroundsCollection(scope.model) : "backgrounds";
+  return orderedCollection(collection, token, (e) => e.file, parseBackgroundEntry);
 }

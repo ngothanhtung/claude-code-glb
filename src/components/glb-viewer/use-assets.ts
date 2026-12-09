@@ -66,7 +66,7 @@ export function useAssets() {
     };
   }, []);
 
-  // A download finished (top bar): reload the list.
+  // A download finished (Download page) or a model was restored: reload the list.
   useEffect(
     () =>
       onAssetsChanged(() => {

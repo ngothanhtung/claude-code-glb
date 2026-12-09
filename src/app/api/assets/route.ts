@@ -1,6 +1,8 @@
 import { connection, NextResponse } from "next/server";
 import { reorderManifest } from "@/lib/asset-manifest";
 import { trashAsset } from "@/lib/asset-trash";
+import { addDownloadLog } from "@/lib/download-log";
+import { formatBytes } from "@/lib/format";
 import { downloadGlb, listGlbAssets } from "@/lib/glb-assets";
 import { modelsStore } from "@/lib/manifest-store";
 import { requireEditor, requireSession } from "@/lib/session";
@@ -38,7 +40,10 @@ export async function PUT(request: Request) {
   }
 }
 
-/** Download a .glb from a URL into the library (checked, then uploaded to Storage). */
+/**
+ * Download a .glb from a URL into the library (checked, then uploaded to Storage), recorded in
+ * the download log → { fileName, skipped, reason, info, url, logId }.
+ */
 export async function POST(request: Request) {
   const session = await requireEditor();
   if (session instanceof NextResponse) return session;
@@ -53,21 +58,48 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Missing url" }, { status: 400 });
   }
 
+  const url = body.url.trim();
+  const started = performance.now();
+  // The log must never fail a download: a write error only loses the entry.
+  const log = (entry: Parameters<typeof addDownloadLog>[0]) =>
+    addDownloadLog(entry, session.token).catch((error: Error) => {
+      console.warn("Download log:", error.message);
+      return null;
+    });
+
   try {
-    const result = await downloadGlb(body.url, {
+    const result = await downloadGlb(url, {
       name: typeof body.name === "string" && body.name.trim() ? body.name : null,
       force: body.force === true,
       idToken: session.token,
       store: modelsStore(session.token),
+    });
+    const logId = await log({
+      url,
+      status: result.skipped ? "exists" : "saved",
+      fileName: result.fileName,
+      detail: result.skipped
+        ? result.reason === "in-progress"
+          ? "Already being downloaded"
+          : "Already in the library"
+        : result.info && `${formatBytes(result.info.size)} · ${result.info.generator}`,
+      ms: Math.round(performance.now() - started),
+      by: session.email,
+      // A saved model gets its thumbnail rendered next by the page that downloaded it.
+      thumb: result.skipped ? null : "rendering",
     });
     return NextResponse.json({
       fileName: result.fileName,
       skipped: result.skipped,
       reason: result.reason ?? null,
       info: result.info,
+      url: result.url ?? null,
+      logId,
     });
   } catch (error) {
-    return NextResponse.json({ error: (error as Error).message }, { status: 400 });
+    const message = (error as Error).message;
+    await log({ url, status: "failed", fileName: null, detail: message, ms: Math.round(performance.now() - started), by: session.email, thumb: null });
+    return NextResponse.json({ error: message }, { status: 400 });
   }
 }
 

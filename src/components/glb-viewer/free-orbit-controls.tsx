@@ -8,6 +8,55 @@ import type { FrontAxis } from "@/lib/asset-paths";
 /** Orbit centre and bounding radius of the model, in scene units. */
 export type OrbitFrame = { target: THREE.Vector3; radius: number };
 
+/**
+ * A camera set-up, independent of the model's size and facing: angles relative to the model's
+ * front, distance and pan relative to the framed size, plus lens shift and field of view.
+ */
+export type CameraView = {
+  /** Radians around the model, 0 = head-on. */
+  yaw: number;
+  /** Radians above (+) or below (−) the model. */
+  pitch: number;
+  /** Distance as a multiple of the Fit to view distance. */
+  zoom: number;
+  /** Orbit centre offset from the model's centre, in model radii. */
+  pan: [number, number, number];
+  /** Where the model sits in the frame (move mode), as a share of the canvas. */
+  shift: { x: number; y: number };
+  /** Vertical field of view, degrees. */
+  fov: number;
+};
+
+/** Preset angles (yaw, pitch) relative to the model's front. */
+export const CAMERA_PRESETS = {
+  front: { label: "Front", yaw: 0, pitch: Math.atan(0.06) },
+  threeQuarter: { label: "¾", yaw: Math.PI / 4, pitch: 0.2 },
+  side: { label: "Side", yaw: Math.PI / 2, pitch: Math.atan(0.06) },
+  back: { label: "Back", yaw: Math.PI, pitch: Math.atan(0.06) },
+  top: { label: "Top", yaw: 0, pitch: Math.PI / 2 - 0.001 },
+  low: { label: "Low", yaw: Math.PI / 8, pitch: -0.3 },
+} as const;
+export type CameraPreset = keyof typeof CAMERA_PRESETS;
+
+/** Read and drive the camera from outside the canvas (the Camera card). */
+export type CameraControls = {
+  /** The current set-up (null before the model is framed). */
+  getView(): CameraView | null;
+  /** Glide to a set-up; fields left out keep their current value. */
+  setView(view: Partial<CameraView>): void;
+};
+
+export const isCameraView = (v: unknown): v is CameraView => {
+  const c = v as CameraView | null;
+  return (
+    !!c &&
+    [c.yaw, c.pitch, c.zoom, c.fov, c.shift?.x, c.shift?.y, ...(Array.isArray(c.pan) ? c.pan : [NaN])].every(
+      (n) => typeof n === "number" && Number.isFinite(n),
+    ) &&
+    c.pan.length === 3
+  );
+};
+
 type FreeOrbitControlsProps = {
   frame: OrbitFrame | null;
   /** Axis the model faces; the camera starts (and resets) head-on from that side. */
@@ -15,8 +64,18 @@ type FreeOrbitControlsProps = {
   /** Bumping this re-frames the model (Fit to view). */
   resetSignal: number;
   autoRotate: boolean;
-  /** Same unit as OrbitControls: 1 = one turn per minute. */
+  /** Turns per minute (same unit as OrbitControls). */
   autoRotateSpeed?: number;
+  /**
+   * Move mode: a left drag / one-finger drag moves the character in the frame (to compose a
+   * screenshot) instead of rotating. Done with a lens shift, so the camera still orbits and
+   * zooms around the model and the perspective doesn't change. Fit to view re-centres it.
+   */
+  moveMode?: boolean;
+  /** Vertical field of view in degrees (the lens). */
+  fov?: number;
+  /** Hands out the camera API once mounted. */
+  onReady?: (controls: CameraControls) => void;
 };
 
 /** Dragging the full canvas height turns the model this many revolutions. */
@@ -39,6 +98,7 @@ const AXIS_X = new THREE.Vector3(1, 0, 0);
  *
  * Mouse: left = rotate, right / middle / Shift+left = pan, wheel = zoom.
  * Touch: one finger = rotate, two fingers = pan + pinch zoom.
+ * Move mode: left drag / one finger = move the character in the frame.
  */
 export function FreeOrbitControls({
   frame,
@@ -46,6 +106,9 @@ export function FreeOrbitControls({
   resetSignal,
   autoRotate,
   autoRotateSpeed = 1.5,
+  moveMode = false,
+  fov = 40,
+  onReady,
 }: FreeOrbitControlsProps) {
   const get = useThree((s) => s.get);
   const view = useRef({
@@ -59,15 +122,29 @@ export function FreeOrbitControls({
   /** Motion still to be applied; drained a little every frame for smooth inertia. */
   const pending = useRef({ yaw: 0, pitch: 0, zoom: 1 });
   const interacting = useRef(false);
+  /** Lens shift: where the model sits in the frame, as a share of the canvas size (0 = centred). */
+  const shift = useRef({ x: 0, y: 0 });
+  const moveModeRef = useRef(moveMode);
+  /** The framed model: what views are relative to. */
+  const fitted = useRef<{ frame: OrbitFrame; frontYaw: number; distance: number } | null>(null);
+
+  useEffect(() => {
+    moveModeRef.current = moveMode;
+    get().gl.domElement.style.cursor = moveMode ? "move" : "";
+  }, [moveMode, get]);
 
   // Frame the model head-on from its front side (on load and on "Fit to view").
   useEffect(() => {
     if (!frame) return;
     const camera = get().camera as THREE.PerspectiveCamera;
-    const fov = THREE.MathUtils.degToRad(camera.fov);
-    const distance = (frame.radius / Math.sin(fov / 2)) * 1.05;
+    // Fit the narrower of the two angles: in a tall frame (9:16…) that is the horizontal one.
+    const vertical = THREE.MathUtils.degToRad(camera.fov);
+    const aspect = Number.isFinite(camera.aspect) && camera.aspect > 0 ? camera.aspect : 1;
+    const horizontal = 2 * Math.atan(Math.tan(vertical / 2) * aspect);
+    const distance = (frame.radius / Math.sin(Math.min(vertical, horizontal) / 2)) * 1.05;
 
     const v = view.current;
+    fitted.current = { frame, frontYaw: front === "x" ? Math.PI / 2 : 0, distance };
     v.yaw = front === "x" ? Math.PI / 2 : 0;
     v.pitch = INITIAL_PITCH;
     v.distance = distance;
@@ -75,11 +152,71 @@ export function FreeOrbitControls({
     v.maxDistance = distance * 6;
     v.target.copy(frame.target);
     pending.current = { yaw: 0, pitch: 0, zoom: 1 };
+    shift.current = { x: 0, y: 0 };
 
     camera.near = distance / 100;
     camera.far = distance * 100;
     camera.updateProjectionMatrix();
   }, [frame, front, resetSignal, get]);
+
+  // The lens, as a photographer changes it: step back for a longer lens (closer for a wider
+  // one) so the character keeps its size on screen — what changes is the perspective (a wide
+  // lens close up exaggerates it, a long one from afar flattens it) and the background blur.
+  // Zooming, by contrast, changes the size. Zoom level and saved views stay relative to the fit.
+  useEffect(() => {
+    const camera = get().camera as THREE.PerspectiveCamera;
+    const previous = camera.fov;
+    camera.fov = fov;
+    const f = fitted.current;
+    if (f && previous !== fov) {
+      const half = (deg: number) => Math.tan(THREE.MathUtils.degToRad(deg) / 2);
+      const k = half(previous) / half(fov);
+      const v = view.current;
+      v.distance *= k;
+      v.minDistance *= k;
+      v.maxDistance *= k;
+      f.distance *= k;
+      camera.near = f.distance / 100;
+      camera.far = f.distance * 100;
+    }
+    camera.updateProjectionMatrix();
+  }, [fov, get]);
+
+  // The camera API for the Camera card.
+  useEffect(() => {
+    onReady?.({
+      getView() {
+        const f = fitted.current;
+        if (!f) return null;
+        const v = view.current;
+        const p = pending.current;
+        const offset = v.target.clone().sub(f.frame.target).divideScalar(f.frame.radius);
+        return {
+          yaw: wrapAngle(v.yaw + p.yaw - f.frontYaw),
+          pitch: wrapAngle(v.pitch + p.pitch),
+          zoom: (v.distance * p.zoom) / f.distance,
+          pan: [offset.x, offset.y, offset.z],
+          shift: { ...shift.current },
+          fov: (get().camera as THREE.PerspectiveCamera).fov,
+        };
+      },
+      setView(next) {
+        const f = fitted.current;
+        if (!f) return;
+        const v = view.current;
+        const p = pending.current;
+        // Angles and distance glide there (the inertia drains the difference); the rest jumps.
+        if (next.yaw !== undefined) p.yaw = wrapAngle(next.yaw + f.frontYaw - v.yaw);
+        if (next.pitch !== undefined) p.pitch = wrapAngle(next.pitch - v.pitch);
+        if (next.zoom !== undefined) {
+          const distance = THREE.MathUtils.clamp(next.zoom * f.distance, v.minDistance, v.maxDistance);
+          p.zoom = distance / v.distance;
+        }
+        if (next.pan) v.target.copy(f.frame.target).addScaledVector(new THREE.Vector3(...next.pan), f.frame.radius);
+        if (next.shift) shift.current = { ...next.shift };
+      },
+    });
+  }, [onReady, get]);
 
   // Pointer / wheel input on the canvas.
   useEffect(() => {
@@ -87,7 +224,7 @@ export function FreeOrbitControls({
     el.style.touchAction = "none"; // let touch drags rotate instead of scrolling the page
 
     const pointers = new Map<number, { x: number; y: number }>();
-    let mode: "rotate" | "pan" | null = null;
+    let mode: "rotate" | "pan" | "move" | null = null;
     let pinchSpread = 0;
 
     const height = () => el.clientHeight || 1;
@@ -109,6 +246,14 @@ export function FreeOrbitControls({
       const right = new THREE.Vector3().setFromMatrixColumn(camera.matrix, 0);
       const up = new THREE.Vector3().setFromMatrixColumn(camera.matrix, 1);
       v.target.addScaledVector(right, -dx * perPixel).addScaledVector(up, dy * perPixel);
+    };
+
+    /** Move the character with the cursor, in screen space. */
+    const move = (dx: number, dy: number) => {
+      const s = shift.current;
+      // Keep at least a sliver of the model's centre on the canvas.
+      s.x = THREE.MathUtils.clamp(s.x + dx / (el.clientWidth || 1), -0.5, 0.5);
+      s.y = THREE.MathUtils.clamp(s.y + dy / height(), -0.5, 0.5);
     };
 
     const centroid = () => {
@@ -134,7 +279,8 @@ export function FreeOrbitControls({
       pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
       interacting.current = true;
       if (pointers.size === 1) {
-        mode = e.button === 1 || e.button === 2 || e.shiftKey || e.ctrlKey || e.metaKey ? "pan" : "rotate";
+        const panning = e.button === 1 || e.button === 2 || e.shiftKey || e.ctrlKey || e.metaKey;
+        mode = panning ? "pan" : moveModeRef.current ? "move" : "rotate";
       } else {
         mode = "pan";
         pinchSpread = spread();
@@ -161,6 +307,7 @@ export function FreeOrbitControls({
       const dy = e.clientY - prev.y;
       if (mode === "rotate") rotate(dx, dy);
       else if (mode === "pan") pan(dx, dy);
+      else if (mode === "move") move(dx, dy);
     };
 
     const onPointerUp = (e: PointerEvent) => {
@@ -170,7 +317,7 @@ export function FreeOrbitControls({
         mode = null;
         interacting.current = false;
       } else if (pointers.size === 1) {
-        mode = "rotate";
+        mode = moveModeRef.current ? "move" : "rotate";
       }
     };
 
@@ -202,13 +349,42 @@ export function FreeOrbitControls({
   const orientation = useRef(new THREE.Quaternion());
   const pitchRotation = useRef(new THREE.Quaternion());
 
-  useFrame(({ camera }, delta) => {
+  /**
+   * A pan moves the orbit centre off the character, so a turntable spin would swing it around
+   * the screen. Put the centre back on the character's vertical axis and turn the pan into a
+   * lens shift instead: the character stays where it was in the frame and spins in place.
+   */
+  const recentre = (camera: THREE.PerspectiveCamera, size: { width: number; height: number }, frame: OrbitFrame) => {
+    const v = view.current;
+    const axis = new THREE.Vector3(frame.target.x, v.target.y, frame.target.z); // the height stays
+    if (axis.distanceToSquared(v.target) < (frame.radius * 1e-3) ** 2) return;
+
+    // The axis point in camera space, from where the camera is now.
+    const local = axis.clone().sub(camera.position).applyQuaternion(camera.quaternion.clone().invert());
+    const depth = -local.z;
+    if (depth < v.minDistance) return; // the camera is too close / past it: leave the pan alone
+
+    // Orbit the axis point from the same depth; the camera slides sideways by (local.x, local.y)…
+    v.target.copy(axis);
+    v.distance = depth;
+    // …and the lens shift puts the character back where it was on screen.
+    const halfHeight = depth * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2);
+    const aspect = size.width / (size.height || 1);
+    shift.current = {
+      x: shift.current.x + local.x / (2 * halfHeight * aspect),
+      y: shift.current.y - local.y / (2 * halfHeight),
+    };
+  };
+
+  useFrame(({ camera, size }, delta) => {
     const v = view.current;
     const p = pending.current;
     // Frame-rate independent version of "apply DAMPING of what's left each 60 Hz frame".
     const step = 1 - Math.pow(1 - DAMPING, Math.min(delta, 0.1) * 60);
 
     if (autoRotate && !interacting.current) {
+      // Spin around the character even after a pan moved it aside.
+      if (fitted.current) recentre(camera as THREE.PerspectiveCamera, size, fitted.current.frame);
       v.yaw -= ((2 * Math.PI) / 60) * autoRotateSpeed * delta;
     }
 
@@ -228,6 +404,15 @@ export function FreeOrbitControls({
       .multiply(pitchRotation.current.setFromAxisAngle(AXIS_X, -v.pitch));
     camera.position.set(0, 0, v.distance).applyQuaternion(q).add(v.target);
     camera.quaternion.copy(q);
+
+    // Lens shift: render the frame offset, so the model appears where it was dragged to.
+    const cam = camera as THREE.PerspectiveCamera;
+    const { x, y } = shift.current;
+    if (x !== 0 || y !== 0) {
+      cam.setViewOffset(size.width, size.height, -x * size.width, -y * size.height, size.width, size.height);
+    } else if (cam.view?.enabled) {
+      cam.clearViewOffset();
+    }
   });
 
   return null;

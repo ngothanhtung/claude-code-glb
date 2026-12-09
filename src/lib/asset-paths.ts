@@ -1,20 +1,31 @@
 /**
- * Layout of the asset library in Cloud Storage for Firebase, shared by server and browser
- * code (no Node imports). The same paths the files used to have under public/:
+ * Layout of the asset library, shared by server and browser code (no Node imports).
  *
+ * Cloud Storage for Firebase:
  *   assets/models/<id>/<id>.glb               a model (id = file name without .glb)
  *   assets/models/<id>/thumb.webp             its gallery thumbnail
  *   assets/models/<id>/animations/<name>.glb  its motion library (see animation-library.ts)
- *   assets/backgrounds/<file>                 preset backgrounds (see backgrounds.ts)
+ *   assets/models/<id>/backgrounds/<file>     its own backgrounds (see backgrounds.ts)
+ *   assets/backgrounds/<file>                 shared backgrounds, for every model
  *
- * Firestore indexes them (collections "models", "animations", "backgrounds") with their
- * download links, so pages never have to list the bucket.
+ * Firestore indexes them with their download links, so pages never have to list the bucket:
+ *   models/<id>                               the library (see manifest-store.ts)
+ *   models/<id>/animations/<name>             its animations
+ *   models/<id>/backgrounds/<file>            its own backgrounds
+ *   models/<id>/settings/viewer               its saved look (see model-settings.ts)
+ *   backgrounds/<file>                        the shared backgrounds
  */
 
 export const MODELS_PATH = "assets/models";
 export const BACKGROUNDS_PATH = "assets/backgrounds";
 export const THUMBNAIL_FILE = "thumb.webp";
 export const ANIMATIONS_FOLDER = "animations";
+export const BACKGROUNDS_FOLDER = "backgrounds";
+
+/** Firestore subcollection of a model's animations / own backgrounds (`id` = asset id). */
+export const modelAnimationsCollection = (id: string) => `models/${id}/${ANIMATIONS_FOLDER}`;
+export const modelBackgroundsCollection = (id: string) => `models/${id}/${BACKGROUNDS_FOLDER}`;
+export const modelSettingsCollection = (id: string) => `models/${id}/settings`;
 
 /** Where a library model's files live in the bucket. `name` is the .glb file name. */
 export function storagePaths(name: string) {
@@ -24,6 +35,7 @@ export function storagePaths(name: string) {
     model: `${folder}/${name}`,
     thumbnail: `${folder}/${THUMBNAIL_FILE}`,
     animation: (animation: string) => `${folder}/${ANIMATIONS_FOLDER}/${animation}.glb`,
+    backgrounds: `${folder}/${BACKGROUNDS_FOLDER}`,
   };
 }
 

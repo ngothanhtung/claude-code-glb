@@ -20,16 +20,30 @@ service cloud.firestore {
     match /models/{id} {
       allow read: if signedIn();
       allow write: if editor();
+      // Its animations, its own backgrounds and its saved look (src/lib/asset-paths.ts).
+      match /{sub}/{doc} {
+        allow read: if signedIn() && sub in ['animations', 'backgrounds', 'settings'];
+        allow write: if editor() && sub in ['animations', 'backgrounds', 'settings'];
+      }
     }
+    // Queries across every model's animations / backgrounds (collection groups). The
+    // "backgrounds" group also covers the shared list below.
+    match /{path=**}/animations/{doc} {
+      allow read: if signedIn();
+    }
+    match /{path=**}/backgrounds/{doc} {
+      allow read: if signedIn();
+    }
+    // Shared backgrounds, offered with every model.
     match /backgrounds/{id} {
       allow read: if signedIn();
       allow write: if editor();
     }
-    match /animations/{id} {
-      allow read: if signedIn();
-      allow write: if editor();
-    }
     match /trash/{id} {
+      allow read, write: if editor();
+    }
+    // The download log (src/lib/download-log.ts).
+    match /logs/{id} {
       allow read, write: if editor();
     }
     // Everything else stays closed.

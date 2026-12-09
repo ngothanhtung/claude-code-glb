@@ -58,6 +58,8 @@ export type DownloadResult = {
   /** Why nothing was saved: the name already exists, or the same name was already downloading. */
   reason?: "exists" | "in-progress";
   info: GlbInfo | null;
+  /** Download link of the saved file (only when saved). */
+  url?: string;
 };
 
 export type DownloadOptions = {
@@ -229,7 +231,7 @@ async function runDownload(url: URL, fileName: string, opts: DownloadOptions): P
       generator: info.generator,
       thumbnail: null, // a replaced model needs a new thumbnail
     });
-    return { fileName, path: objectPath, skipped: false, info };
+    return { fileName, path: objectPath, skipped: false, info, url: object.url };
   } finally {
     await rm(temp, { force: true });
   }

@@ -31,50 +31,63 @@ const revokeLater = (url: string) => setTimeout(() => URL.revokeObjectURL(url), 
 /* ---------- background image (shown behind the canvas, kept while switching models) ---------- */
 
 /**
- * `preset` is the file name of a preset in Storage assets/backgrounds (see backgrounds.ts) and
- * `source` its download link; a preset choice is remembered across reloads. Without them, `url`
- * is a blob URL of an image the user picked, which only lives for the session.
+ * `preset` is the file name of a stored background and `source` its download link; `owner` is
+ * the model it belongs to (a model's own background, see backgrounds.ts) — none for a shared
+ * one. Without `preset`, `url` is a blob URL of an image the user picked, which only lives for
+ * the session.
+ *
+ * Remembered across reloads: the last shared choice (or none). What a library model opens with
+ * is saved in its look instead (see useModelBackgrounds, model-look.ts).
  */
-export type Background = { name: string; url: string; preset?: string; source?: string };
+export type Background = { name: string; url: string; preset?: string; source?: string; owner?: string };
 
 const BACKGROUND_KEY = "glb-viewer:background";
 
 /** The optimized (resized, WebP/AVIF) copy of a preset, big enough to cover a 4K stage. */
 export const presetBackgroundUrl = (url: string) => `/_next/image?url=${encodeURIComponent(url)}&w=3840&q=75`;
 
-export const presetBackground = (preset: { file: string; name: string; url: string }): Background => ({
+export const presetBackground = (preset: { file: string; name: string; url: string }, owner?: string): Background => ({
   name: preset.name,
   url: presetBackgroundUrl(preset.url),
   preset: preset.file,
   source: preset.url,
+  ...(owner && { owner }),
 });
 
-function readSavedBackground(): Background | null {
+function readJson(key: string): unknown {
   if (typeof window === "undefined") return null;
   try {
-    const saved = JSON.parse(localStorage.getItem(BACKGROUND_KEY) ?? "null");
-    if (typeof saved?.file !== "string" || typeof saved?.name !== "string" || typeof saved?.url !== "string") return null;
-    return presetBackground(saved);
+    return JSON.parse(localStorage.getItem(key) ?? "null");
   } catch {
     return null;
   }
 }
 
-const backgroundStore = createStore<Background | null>(readSavedBackground());
+function writeJson(key: string, value: unknown) {
+  try {
+    if (value === null) localStorage.removeItem(key);
+    else localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    // storage unavailable (private mode): the choice just isn't remembered
+  }
+}
+
+/** The remembered shared background (or null for none). */
+export function sharedBackgroundChoice(): Background | null {
+  const saved = readJson(BACKGROUND_KEY) as { file?: unknown; name?: unknown; url?: unknown } | null;
+  if (typeof saved?.file !== "string" || typeof saved.name !== "string" || typeof saved.url !== "string") return null;
+  return presetBackground({ file: saved.file, name: saved.name, url: saved.url });
+}
+
+const backgroundStore = createStore<Background | null>(sharedBackgroundChoice());
 
 export function setBackground(next: Background | null) {
   const prev = backgroundStore.get();
   if (prev?.url.startsWith("blob:") && prev.url !== next?.url) revokeLater(prev.url);
   backgroundStore.set(next);
-  try {
-    if (next?.preset && next.source) {
-      localStorage.setItem(BACKGROUND_KEY, JSON.stringify({ file: next.preset, name: next.name, url: next.source }));
-    } else {
-      localStorage.removeItem(BACKGROUND_KEY);
-    }
-  } catch {
-    // storage unavailable (private mode): the choice just isn't remembered
-  }
+  // A model's own background belongs to that model's look, not to the shared choice.
+  if (next?.owner) return;
+  writeJson(BACKGROUND_KEY, next?.preset && next.source ? { file: next.preset, name: next.name, url: next.source } : null);
 }
 
 export const useBackground = () => useSyncExternalStore(backgroundStore.subscribe, backgroundStore.get, () => null);

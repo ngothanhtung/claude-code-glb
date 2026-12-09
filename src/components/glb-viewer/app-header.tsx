@@ -1,8 +1,7 @@
 "use client";
 
-import { useEffect, useRef } from "react";
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
 import { X } from "lucide-react";
 import {
   Breadcrumb,
@@ -16,9 +15,11 @@ import { buttonVariants } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import { SidebarTrigger } from "@/components/ui/sidebar";
 import { useCanEdit } from "@/components/auth/use-guest";
-import { assetNameFromId, modelHref } from "@/lib/asset-paths";
-import { AssetDownloadForm } from "./asset-download-form";
+import { assetNameFromId } from "@/lib/asset-paths";
 import { useGalleryHref } from "./gallery-location";
+import { GuestDownloadDialog } from "./guest-download-dialog";
+import { BACKGROUNDS_ROUTE } from "./backgrounds-route";
+import { DOWNLOAD_ROUTE } from "./download-batch";
 import { TRASH_ROUTE } from "./trash-route";
 import { LOCAL_ROUTE } from "./use-open-local-model";
 import { useLocalModel } from "./viewer-stores";
@@ -26,21 +27,14 @@ import { useLocalModel } from "./viewer-stores";
 const MODEL_ROUTE = /^\/models\/([^/]+)$/;
 
 /**
- * Top bar of every signed-in page (rendered once in the (app) layout, so a download keeps
- * running while you navigate): sidebar toggle, where you are, download box and Close.
+ * Top bar of every signed-in page: sidebar toggle, where you are, Close — and for guests on a
+ * model, the Download button that explains they can't (downloads are on the Download page).
  */
 export function AppHeader() {
   const pathname = usePathname();
-  const router = useRouter();
   const localModel = useLocalModel();
   const galleryHref = useGalleryHref();
   const canEdit = useCanEdit();
-
-  // Downloads outlive the render that started them: decide with the route at completion time.
-  const pathnameRef = useRef(pathname);
-  useEffect(() => {
-    pathnameRef.current = pathname;
-  }, [pathname]);
 
   const modelId = pathname.match(MODEL_ROUTE)?.[1];
   const title = modelId
@@ -49,7 +43,14 @@ export function AppHeader() {
       ? localModel?.name
       : undefined;
   // A page of the app rather than a file: no monospace.
-  const section = pathname === TRASH_ROUTE ? "Trash" : undefined;
+  const section =
+    pathname === TRASH_ROUTE
+      ? "Trash"
+      : pathname === DOWNLOAD_ROUTE
+        ? "Download"
+        : pathname === BACKGROUNDS_ROUTE
+          ? "Backgrounds"
+          : undefined;
 
   return (
     <header className="sticky top-0 z-30 flex h-14 shrink-0 items-center justify-between gap-4 border-b bg-background/90 px-4 backdrop-blur">
@@ -78,15 +79,8 @@ export function AppHeader() {
       </div>
 
       <div className="flex min-w-0 items-center gap-2">
-        {canEdit && (
-          <AssetDownloadForm
-            // In the viewer, show the new model right away; in the gallery, the refreshed list is enough.
-            onDownloaded={(fileName) => {
-              if (pathnameRef.current !== "/") router.push(modelHref(fileName));
-            }}
-            className="hidden w-80 md:flex lg:w-96"
-          />
-        )}
+        {/* Guests can't download: the button explains it and points to the owner. */}
+        {!canEdit && modelId && title && <GuestDownloadDialog name={title} />}
         {pathname !== "/" && (
           // Back to the gallery page the model was opened from.
           <Link href={galleryHref} className={buttonVariants({ variant: "ghost", size: "sm" })}>

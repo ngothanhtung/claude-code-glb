@@ -8,10 +8,10 @@ import { isGuestUser } from "./firebase-config";
  */
 
 /** Pages a guest is sent away from (to the gallery). */
-export const GUEST_BLOCKED_PAGES = ["/trash", "/local"];
+export const GUEST_BLOCKED_PAGES = ["/trash", "/local", "/download", "/backgrounds"];
 
 /** API paths a guest may not even read. Every other API path: GET only. */
-export const GUEST_BLOCKED_API = ["/api/trash"];
+export const GUEST_BLOCKED_API = ["/api/trash", "/api/logs"];
 
 const matches = (pathname: string, prefixes: string[]) =>
   prefixes.some((p) => pathname === p || pathname.startsWith(`${p}/`));

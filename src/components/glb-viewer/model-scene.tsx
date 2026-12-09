@@ -3,7 +3,6 @@
 import { Component, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import {
-  ContactShadows,
   Environment,
   Grid,
   useAnimations,
@@ -11,7 +10,9 @@ import {
 } from "@react-three/drei";
 import * as THREE from "three";
 import type { FrontAxis } from "@/lib/asset-paths";
-import { FreeOrbitControls } from "./free-orbit-controls";
+import { FreeOrbitControls, type CameraControls } from "./free-orbit-controls";
+import { GroundShadows } from "./ground-shadows";
+import { lensFov, screenshotScale, WhiteBalance } from "./look";
 import { LIGHTING, type LightingId } from "./lighting";
 import { createClayMatcap } from "./clay-matcap";
 import { findRig } from "./tripo-rig";
@@ -42,6 +43,10 @@ type ModelSceneProps = {
   /** Motion-library clips for this model (null while loading), retargeted onto its rig. */
   library: LibraryMotion[] | null;
   resetSignal: number;
+  /** Drag moves the character in the frame instead of rotating (see FreeOrbitControls). */
+  moveMode: boolean;
+  /** Hands out the camera API (presets, custom view) once mounted. */
+  onCameraReady: (controls: CameraControls) => void;
   /** Bumped when a skeleton was added to / removed from the loaded scene (auto-rig preview). */
   rigVersion: number;
   /** Auto-rig joint markers to show and drag, if placing them. */
@@ -75,6 +80,8 @@ export default function ModelScene({
   showSkeleton,
   library,
   resetSignal,
+  moveMode,
+  onCameraReady,
   rigVersion,
   rigMarkers,
   tools,
@@ -96,15 +103,22 @@ export default function ModelScene({
       // alpha: the CSS gradient behind the canvas acts as the backdrop.
       // No preserveDrawingBuffer (costly) — screenshots render a fresh frame and read it immediately.
       gl={{ antialias: true, alpha: true }}
+      // Variance shadow maps: the cast shadow (ground-shadows.tsx) blurs smoothly, without grain.
+      shadows="variance"
       onCreated={({ get }) =>
         onCaptureReady(() => {
-          const { gl, scene, camera } = get();
+          // A fresh frame at screenshot resolution (same shape, more pixels), then back.
+          const { gl, scene, camera, size, viewport } = get();
+          gl.setPixelRatio(screenshotScale(size.width, size.height, window.devicePixelRatio));
           gl.render(scene, camera);
-          return gl.domElement.toDataURL("image/png");
+          const url = gl.domElement.toDataURL("image/png");
+          gl.setPixelRatio(viewport.dpr);
+          return url;
         })
       }
     >
       <ToneMapping exposure={settings.exposure} />
+      <WhiteBalance kelvin={settings.temperature} />
 
       <Lighting id={settings.lighting} intensity={settings.envIntensity} rotation={rotation} />
 
@@ -133,18 +147,7 @@ export default function ModelScene({
       </ModelErrorBoundary>
 
       <Floor>
-        {frame && (
-          // Shadows re-render the whole model from above; for static models bake them once.
-          <ContactShadows
-            key={`${url}-${frame.animated}`}
-            frames={frame.animated ? Infinity : 1}
-            position={[0, 0, 0]}
-            opacity={hasBackground ? 0.6 : 0.5}
-            scale={8}
-            blur={2.4}
-            far={3}
-          />
-        )}
+        {frame && <GroundShadows settings={settings} modelKey={url} animated={frame.animated} />}
 
         {/* A grid drawn over a photo background looks wrong; only show it on the default backdrop. */}
         {settings.showGrid && !hasBackground && (
@@ -165,7 +168,10 @@ export default function ModelScene({
         front={front}
         resetSignal={resetSignal}
         autoRotate={settings.autoRotate}
-        autoRotateSpeed={1.5}
+        autoRotateSpeed={settings.autoRotateSpeed}
+        moveMode={moveMode}
+        fov={lensFov(settings)}
+        onReady={onCameraReady}
       />
     </Canvas>
   );
@@ -289,6 +295,7 @@ function NormalizedModel({
     const textures = new Set<THREE.Texture>();
     scene.traverse((obj) => {
       if (obj instanceof THREE.Mesh) {
+        obj.castShadow = true; // for the cast shadow on the floor (it never shades the model itself)
         forEachMaterial(obj.material, (m) => {
           for (const value of Object.values(m)) {
             if (value instanceof THREE.Texture) textures.add(value);

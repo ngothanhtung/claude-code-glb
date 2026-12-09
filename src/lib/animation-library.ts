@@ -4,7 +4,7 @@
  * Storage next to the model and indexed in Firestore:
  *
  *   Storage    assets/models/<character id>/animations/<name>.glb
- *   Firestore  animations/<character id>~<name>  { model, name, path, url, size, added, modified }
+ *   Firestore  models/<character id>/animations/<name>  { model, name, path, url, size, added, modified }
  *
  * A character id is the asset id of a model (its file name without .glb).
  */
@@ -16,15 +16,15 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
-import { assetNameFromId, storagePaths } from "./asset-paths.ts";
+import { assetNameFromId, modelAnimationsCollection, storagePaths } from "./asset-paths.ts";
 import { TRASH } from "./asset-trash.ts";
 import { downloadObject, uploadObject } from "./firebase-storage.ts";
-import { commit, getDocument, listDocuments, queryEquals } from "./firestore-rest.ts";
+import { commit, getDocument, listDocuments, queryCollectionGroup } from "./firestore-rest.ts";
 import { inspectGlb } from "./glb-assets.ts";
 
 /** Animation clips are small; anything bigger is almost certainly a full model. */
 const MAX_ANIMATION_BYTES = 100 * 1024 * 1024;
-const COLLECTION = "animations";
+const collectionOf = (modelId: string) => modelAnimationsCollection(modelId);
 
 export type AnimationFile = {
   /** Motion name: the file name without .glb. */
@@ -35,7 +35,8 @@ export type AnimationFile = {
 
 type AnimationDoc = { model: string; name: string; path: string; url: string; size: number; added: string; modified: string };
 
-const docId = (modelId: string, name: string) => `${modelId}~${name}`;
+/** Guards concurrent downloads of the same animation. */
+const flightKey = (modelId: string, name: string) => `${modelId}~${name}`;
 
 /** "Fold arms" → "fold_arms". Null if nothing usable is left. */
 export function normalizeAnimationName(raw: string): string | null {
@@ -60,19 +61,28 @@ const toFile = (doc: Record<string, unknown>): AnimationFile | null =>
 /** The animations added to one character, by name. */
 export async function listAnimations(modelId: string, idToken: string): Promise<AnimationFile[]> {
   await assertCharacter(modelId, idToken);
-  const docs = await queryEquals(COLLECTION, "model", modelId, idToken);
+  const docs = await listDocuments(collectionOf(modelId), idToken);
   return docs
     .map((d) => toFile(d.data))
     .filter((f) => f !== null)
     .sort((a, b) => a.name.localeCompare(b.name));
 }
 
-/** Every character that has animations, with their names. */
+/**
+ * Every character in the library that has animations, with their names. (A trashed model
+ * keeps its animations, ready for a restore, but isn't listed.)
+ */
 export async function listAllAnimations(idToken: string): Promise<{ model: string; names: string[] }[]> {
+  const [animations, models] = await Promise.all([
+    queryCollectionGroup("animations", idToken),
+    listDocuments("models", idToken),
+  ]);
+  const live = new Set(models.map((d) => d.id));
   const byModel = new Map<string, string[]>();
-  for (const { data } of await listDocuments(COLLECTION, idToken)) {
-    if (typeof data.model !== "string" || typeof data.name !== "string") continue;
-    byModel.set(data.model, [...(byModel.get(data.model) ?? []), data.name]);
+  for (const { path, data } of animations) {
+    const model = /^models\/([^/]+)\/animations\/[^/]+$/.exec(path)?.[1];
+    if (!model || !live.has(model) || typeof data.name !== "string") continue;
+    byModel.set(model, [...(byModel.get(model) ?? []), data.name]);
   }
   return [...byModel]
     .map(([model, names]) => ({ model, names: names.sort() }))
@@ -84,7 +94,7 @@ async function storeAnimation(modelId: string, name: string, file: string, idTok
   const objectPath = storagePaths(assetNameFromId(modelId)).animation(name);
   const object = await uploadObject(objectPath, await openAsBlob(file), "model/gltf-binary", idToken);
   const now = new Date().toISOString();
-  const previous = await getDocument(COLLECTION, docId(modelId, name), idToken);
+  const previous = await getDocument(collectionOf(modelId), name, idToken);
   const doc: AnimationDoc = {
     model: modelId,
     name,
@@ -94,11 +104,11 @@ async function storeAnimation(modelId: string, name: string, file: string, idTok
     added: typeof previous?.added === "string" ? previous.added : now,
     modified: object.updated,
   };
-  await commit([{ set: { collection: COLLECTION, id: docId(modelId, name), data: doc } }], idToken);
+  await commit([{ set: { collection: collectionOf(modelId), id: name, data: doc } }], idToken);
 }
 
 const hasAnimation = async (modelId: string, name: string, idToken: string) =>
-  (await getDocument(COLLECTION, docId(modelId, name), idToken)) !== null;
+  (await getDocument(collectionOf(modelId), name, idToken)) !== null;
 
 /**
  * Copy one character's animations to another (any rig with Tripo bone names can play them,
@@ -157,7 +167,7 @@ export async function saveAnimationFromUrl(opts: {
   if (!name) throw new Error("Enter a name for the animation (letters, digits, _)");
   await assertCharacter(opts.modelId, opts.idToken);
 
-  const key = docId(opts.modelId, name);
+  const key = flightKey(opts.modelId, name);
   if (inFlight.has(key)) throw new Error(`"${name}" is already being downloaded`);
   inFlight.add(key);
 
@@ -248,14 +258,15 @@ export async function trashAnimation(
 ): Promise<{ trashId: string; name: string }> {
   const name = normalizeAnimationName(rawName);
   if (!name || name !== rawName) throw new Error("Invalid animation name");
-  const entry = await getDocument(COLLECTION, docId(modelId, name), idToken);
+  if (!/^[A-Za-z0-9._-]+$/.test(modelId)) throw new Error("Invalid model id");
+  const entry = await getDocument(collectionOf(modelId), name, idToken);
   if (!entry) throw new Error(`This character has no animation "${name}"`);
 
   const trashId = `anim-${Date.now()}-${modelId}-${name}`;
   await commit(
     [
       { set: { collection: TRASH, id: trashId, data: { kind: "animation", entry, deletedAt: new Date().toISOString() } } },
-      { delete: { collection: COLLECTION, id: docId(modelId, name) } },
+      { delete: { collection: collectionOf(modelId), id: name } },
     ],
     idToken,
   );
@@ -267,13 +278,19 @@ export async function restoreAnimation(trashId: string, idToken: string): Promis
   if (!/^anim-\d+-[A-Za-z0-9._-]+$/.test(trashId)) throw new Error("Invalid trash id");
   const doc = await getDocument(TRASH, trashId, idToken);
   const entry = doc?.kind === "animation" ? (doc.entry as Partial<AnimationDoc> | undefined) : undefined;
-  if (!entry || typeof entry.model !== "string" || typeof entry.name !== "string") {
+  if (
+    !entry ||
+    typeof entry.model !== "string" ||
+    typeof entry.name !== "string" ||
+    !/^[A-Za-z0-9._-]+$/.test(entry.model) ||
+    normalizeAnimationName(entry.name) !== entry.name
+  ) {
     throw new Error("Nothing to restore (already restored or emptied)");
   }
   if (await hasAnimation(entry.model, entry.name, idToken)) throw new AnimationExistsError(entry.name);
   await commit(
     [
-      { set: { collection: COLLECTION, id: docId(entry.model, entry.name), data: entry } },
+      { set: { collection: collectionOf(entry.model), id: entry.name, data: entry } },
       { delete: { collection: TRASH, id: trashId } },
     ],
     idToken,

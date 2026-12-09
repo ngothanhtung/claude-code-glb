@@ -64,7 +64,7 @@ async function call<T>(url: string, token: string, init?: RequestInit): Promise<
   return body as T;
 }
 
-/** Every document of a top-level collection, as `{ id, data }`. */
+/** Every document of a collection (top-level, or a subcollection path like "models/<id>/animations"). */
 export async function listDocuments(
   collection: string,
   token: string,
@@ -136,6 +136,54 @@ export async function queryEquals(
       structuredQuery: {
         from: [{ collectionId: collection }],
         where: { fieldFilter: { field: { fieldPath: field }, op: "EQUAL", value: encode(value) } },
+      },
+    }),
+  });
+  return rows
+    .filter((row): row is { document: Doc } => row.document !== undefined)
+    .map(({ document }) => ({
+      id: document.name.slice(document.name.lastIndexOf("/") + 1),
+      data: decodeFields(document.fields ?? {}),
+    }));
+}
+
+/**
+ * Every document of every collection named `collectionId`, wherever it sits (a collection
+ * group: e.g. the "animations" subcollection of every model). `path` is relative to the
+ * database root, e.g. "models/<id>/animations/<name>".
+ */
+export async function queryCollectionGroup(
+  collectionId: string,
+  token: string,
+): Promise<{ path: string; id: string; data: Record<string, unknown> }[]> {
+  const rows = await call<{ document?: Doc }[]>(`${API}/${root()}:runQuery`, token, {
+    method: "POST",
+    body: JSON.stringify({ structuredQuery: { from: [{ collectionId, allDescendants: true }] } }),
+  });
+  const prefix = `${root()}/`;
+  return rows
+    .filter((row): row is { document: Doc } => row.document !== undefined)
+    .map(({ document }) => ({
+      path: document.name.slice(prefix.length),
+      id: document.name.slice(document.name.lastIndexOf("/") + 1),
+      data: decodeFields(document.fields ?? {}),
+    }));
+}
+
+/** The `limit` documents of a collection with the highest `field` (newest first, for a timestamp). */
+export async function queryLatest(
+  collection: string,
+  field: string,
+  limit: number,
+  token: string,
+): Promise<{ id: string; data: Record<string, unknown> }[]> {
+  const rows = await call<{ document?: Doc }[]>(`${API}/${root()}:runQuery`, token, {
+    method: "POST",
+    body: JSON.stringify({
+      structuredQuery: {
+        from: [{ collectionId: collection }],
+        orderBy: [{ field: { fieldPath: field }, direction: "DESCENDING" }],
+        limit,
       },
     }),
   });

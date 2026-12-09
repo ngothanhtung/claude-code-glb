@@ -3,12 +3,14 @@
 import type { ComponentProps } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Box, FileBox, LayoutGrid, Trash2, Upload } from "lucide-react";
+import { Box, Download, FileBox, Images, LayoutGrid, Trash2, Upload } from "lucide-react";
 import { useCanEdit } from "@/components/auth/use-guest";
 import { NavMain, type NavItem } from "@/components/nav-main";
 import { NavRecent } from "@/components/nav-recent";
 import { NavUser } from "@/components/nav-user";
 import { useGalleryHref } from "@/components/glb-viewer/gallery-location";
+import { BACKGROUNDS_ROUTE } from "@/components/glb-viewer/backgrounds-route";
+import { DOWNLOAD_ROUTE } from "@/components/glb-viewer/download-batch";
 import { TRASH_ROUTE } from "@/components/glb-viewer/trash-route";
 import { LOCAL_ROUTE, useOpenLocalModel } from "@/components/glb-viewer/use-open-local-model";
 import { useLocalModel } from "@/components/glb-viewer/viewer-stores";
@@ -33,13 +35,20 @@ export function AppSidebar(props: ComponentProps<typeof Sidebar>) {
 
   const items: NavItem[] = [
     { title: "Gallery", url: galleryHref, icon: <LayoutGrid />, isActive: pathname === "/" },
-    // Guests only browse the library: no local files, no trash.
+    // Guests only browse the library: no local files, downloads, background library or trash.
     ...(canEdit
       ? [
           ...(localModel
             ? [{ title: localModel.name, url: LOCAL_ROUTE, icon: <FileBox />, isActive: pathname === LOCAL_ROUTE }]
             : []),
           { title: "Open GLB file…", onSelect: pick, icon: <Upload /> },
+          { title: "Download", url: DOWNLOAD_ROUTE, icon: <Download />, isActive: pathname === DOWNLOAD_ROUTE },
+          {
+            title: "Backgrounds",
+            url: BACKGROUNDS_ROUTE,
+            icon: <Images />,
+            isActive: pathname === BACKGROUNDS_ROUTE,
+          },
           { title: "Trash", url: TRASH_ROUTE, icon: <Trash2 />, isActive: pathname === TRASH_ROUTE },
         ]
       : []),

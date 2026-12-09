@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { LOGIN_ROUTE, SESSION_COOKIE } from "@/lib/firebase-config";
 import { isGuestBlockedApi, isGuestBlockedPage } from "@/lib/guest";
+import { isSharePath } from "@/lib/share-link";
 import { verifyIdToken } from "@/lib/id-token";
 
 /**
@@ -11,8 +12,10 @@ import { verifyIdToken } from "@/lib/id-token";
  * Signed out: pages redirect to /login?next=…, everything else gets a 401.
  * Guests (see src/lib/guest.ts): only reads — other API methods get a 403, and pages for
  * editors (trash, local files) redirect to the gallery.
+ * View-only share links (/view/<id>, src/lib/share-link.ts) are open to everyone.
  */
 export async function proxy(request: NextRequest) {
+  if (isSharePath(request.nextUrl.pathname)) return NextResponse.next();
   const user = await verifyIdToken(request.cookies.get(SESSION_COOKIE)?.value);
   const { pathname, search } = request.nextUrl;
 
@@ -38,6 +41,7 @@ export async function proxy(request: NextRequest) {
 
 export const config = {
   // Not: Next.js internals (scripts, styles, fonts, image optimizer, HMR), the favicon,
-  // dev-overlay endpoints, and the login page itself.
-  matcher: ["/((?!_next/|__nextjs|favicon\\.ico$|login(?:/|$)).*)"],
+  // dev-overlay endpoints, the login page itself, and the viewer's public lighting files
+  // (public/hdri — share links load them signed out).
+  matcher: ["/((?!_next/|__nextjs|favicon\\.ico$|login(?:/|$)|hdri/).*)"],
 };
