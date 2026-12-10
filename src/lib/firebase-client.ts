@@ -4,10 +4,13 @@ import { getApp, getApps, initializeApp } from "firebase/app";
 import { getAuth, type Auth } from "firebase/auth";
 import { firebaseConfig, SESSION_COOKIE } from "./firebase-config";
 
+export function firebaseApp() {
+  return getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
+}
+
 /** The browser's Firebase Auth instance (created on first use; signed-in state persists in IndexedDB). */
 export function firebaseAuth(): Auth {
-  const app = getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
-  return getAuth(app);
+  return getAuth(firebaseApp());
 }
 
 /** Fired on window whenever the session cookie is written (see useCanEdit). */
