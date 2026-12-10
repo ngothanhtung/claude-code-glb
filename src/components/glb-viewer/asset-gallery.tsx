@@ -88,9 +88,13 @@ function ThumbImage({ src }: { src: string }) {
 }
 
 type AssetGalleryProps = {
+  /** The models on this page (loaded page by page from the server). */
   items: AssetItem[];
+  /** Models in the whole library; null until known. */
+  total: number | null;
+  /** The page is loading: show placeholders instead of `items`. */
   loading: boolean;
-  /** 1-based page to show (clamped to the last page). */
+  /** 1-based page shown. */
   page: number;
   onPageChange: (page: number) => void;
   /** Cards per page. */
@@ -99,6 +103,12 @@ type AssetGalleryProps = {
   onPageSizeChange?: (size: number) => void;
   /** Persist a new order (Firestore). Omit to hide reordering (e.g. in production). */
   onSaveOrder?: (order: string[]) => Promise<void>;
+  /** Every model, for reordering across pages; null until `onLoadAll` has fetched it. */
+  allItems?: AssetItem[] | null;
+  /** Fetch every model (entering reorder mode). */
+  onLoadAll?: () => Promise<void>;
+  /** Drop the full list (leaving reorder mode). */
+  onReleaseAll?: () => void;
   /** Delete a model (two-click confirm on each card). Omit to hide (e.g. in production). */
   onDelete?: (name: string) => void;
   /** Mention that a .glb can be dropped anywhere (not for guests). */
@@ -106,18 +116,23 @@ type AssetGalleryProps = {
 };
 
 /**
- * Full-width card wall in the stored order, `pageSize` cards per page. "Reorder" switches to
- * drag-and-drop mode over every model at once, so cards can move across pages (mouse, touch or
- * keyboard: focus a card, Space, arrows, Space); "Save order" stores it in Firestore.
+ * Full-width card wall in the stored order, one page (`pageSize` cards) at a time. "Reorder"
+ * loads every model and switches to drag-and-drop mode over all of them at once, so cards can
+ * move across pages (mouse, touch or keyboard: focus a card, Space, arrows, Space); "Save
+ * order" stores it in Firestore.
  */
 export function AssetGallery({
   items,
+  total,
   loading,
   page,
   onPageChange,
   pageSize,
   onPageSizeChange,
   onSaveOrder,
+  allItems = null,
+  onLoadAll,
+  onReleaseAll,
   onDelete,
   canDrop,
 }: AssetGalleryProps) {
@@ -125,22 +140,42 @@ export function AssetGallery({
 
   /** Working order while reordering; null when not in reorder mode. */
   const [draft, setDraft] = useState<string[] | null>(null);
+  const [starting, setStarting] = useState(false);
   const [saving, setSaving] = useState(false);
-  const editing = draft !== null;
+  const editing = draft !== null && allItems !== null;
 
   // Live item data (thumbnails keep updating) in draft order; models added meanwhile go last.
+  const everything = useMemo(() => allItems ?? [], [allItems]);
   const ordered = useMemo(() => {
-    if (!draft) return items;
-    const byName = new Map(items.map((i) => [i.name, i]));
+    if (!draft) return everything;
+    const byName = new Map(everything.map((i) => [i.name, i]));
     const inDraft = new Set(draft);
-    return [...draft.flatMap((name) => byName.get(name) ?? []), ...items.filter((i) => !inDraft.has(i.name))];
-  }, [items, draft]);
-  const dirty = editing && ordered.some((item, i) => item.name !== items[i]?.name);
+    return [...draft.flatMap((name) => byName.get(name) ?? []), ...everything.filter((i) => !inDraft.has(i.name))];
+  }, [everything, draft]);
+  const dirty = editing && ordered.some((item, i) => item.name !== everything[i]?.name);
 
   const cardSize = useCardSize();
-  const pageCount = pageCountFor(items.length, pageSize);
-  const current = Math.min(page, pageCount);
-  const visible = items.slice((current - 1) * pageSize, current * pageSize);
+  const pageCount = pageCountFor(total ?? 0, pageSize);
+  // Placeholders for the cards this page will hold (a few until the library size is known).
+  const placeholders = total === null ? 6 : Math.max(0, Math.min(pageSize, total - (page - 1) * pageSize));
+
+  const startReorder = async () => {
+    if (!onLoadAll) return;
+    setStarting(true);
+    try {
+      await onLoadAll();
+      setDraft([]); // `ordered` starts as the stored order
+    } catch (error) {
+      toast.error("Could not load every model", { description: (error as Error).message });
+    } finally {
+      setStarting(false);
+    }
+  };
+
+  const stopReorder = () => {
+    setDraft(null);
+    onReleaseAll?.();
+  };
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
@@ -161,7 +196,7 @@ export function AssetGallery({
     try {
       await onSaveOrder(ordered.map((i) => i.name));
       toast.success("Order saved", { description: "Firestore · models" });
-      setDraft(null);
+      stopReorder();
     } catch (error) {
       toast.error("Could not save order", {
         description: (error as Error).message,
@@ -183,8 +218,8 @@ export function AssetGallery({
             <h2 className="text-lg font-semibold tracking-tight">Models</h2>
             <p className="text-sm text-muted-foreground">
               {editing
-                ? `All ${items.length} models on one page — drag cards to arrange them, then save (stored in Firestore)`
-                : `${loading ? "Loading…" : `${items.length} in the library`} · click a card to open${canDrop ? ", or drop a .glb anywhere" : ""}`}
+                ? `All ${ordered.length} models on one page — drag cards to arrange them, then save (stored in Firestore)`
+                : `${total === null ? "Loading…" : `${total} in the library`} · click a card to open${canDrop ? ", or drop a .glb anywhere" : ""}`}
             </p>
           </div>
 
@@ -202,7 +237,7 @@ export function AssetGallery({
                     <CalendarArrowDown />
                     Newest first
                   </Button>
-                  <Button variant="outline" size="sm" onClick={() => setDraft(null)} disabled={saving}>
+                  <Button variant="outline" size="sm" onClick={stopReorder} disabled={saving}>
                     Cancel
                   </Button>
                   <Button size="sm" onClick={save} disabled={!dirty || saving}>
@@ -214,10 +249,10 @@ export function AssetGallery({
                 <Button
                   variant="outline"
                   size="sm"
-                  onClick={() => setDraft(items.map((i) => i.name))}
-                  disabled={loading || items.length < 2}
+                  onClick={() => void startReorder()}
+                  disabled={starting || !onLoadAll || total === null || total < 2}
                 >
-                  <ArrowDownUp />
+                  {starting ? <Spinner /> : <ArrowDownUp />}
                   Reorder
                 </Button>
               ))}
@@ -237,22 +272,23 @@ export function AssetGallery({
         ) : (
           <div className={GRID}>
             {loading &&
-              Array.from({ length: 6 }, (_, i) => (
+              Array.from({ length: placeholders }, (_, i) => (
                 <Skeleton key={i} className="aspect-[3/4] rounded-xl bg-muted/40" />
               ))}
 
-            {visible.map((item, index) => (
+            {items.map((item, index) => (
               <GalleryCard key={item.name} item={item} index={index} onDelete={onDelete} />
             ))}
           </div>
         )}
 
-        {!editing && !loading && (
+        {/* Stays up while the next page loads, so the controls don't jump. */}
+        {!editing && total !== null && (
           <GalleryPagination
-            page={current}
+            page={page}
             pageCount={pageCount}
             pageSize={pageSize}
-            total={items.length}
+            total={total}
             onNavigate={onPageChange}
             onPageSizeChange={onPageSizeChange}
           />

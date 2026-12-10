@@ -1,7 +1,7 @@
 import { parseManifestEntry, type ListStore, type ManifestStore } from "./asset-manifest.ts";
 import { assetId, modelBackgroundsCollection } from "./asset-paths.ts";
 import { parseBackgroundEntry, type BackgroundEntry, type BackgroundScope } from "./backgrounds.ts";
-import { commit, isValidDocumentId, listDocuments, type Write } from "./firestore-rest.ts";
+import { commit, countDocuments, isValidDocumentId, listDocuments, queryPage, type Write } from "./firestore-rest.ts";
 
 /**
  * Ordered lists in Firestore, one document per item with an `order` field:
@@ -37,20 +37,36 @@ function orderedCollection<T extends Record<string, unknown>>(
     knownIds = keep;
   };
 
-  const read = async (): Promise<T[]> => {
-    const docs = await listDocuments(collection, token);
-    knownIds = new Set(docs.map((d) => d.id));
-    return docs
-      .sort((a, b) => order(a.data) - order(b.data) || a.id.localeCompare(b.id))
+  const toItems = (docs: { data: Record<string, unknown> }[]) =>
+    docs
       .map(({ data }) => {
         const rest = { ...data };
         delete rest.order;
         return parse(rest);
       })
       .filter((item): item is T => item !== null);
+
+  const read = async (): Promise<T[]> => {
+    const docs = await listDocuments(collection, token);
+    knownIds = new Set(docs.map((d) => d.id));
+    return toItems(docs.sort((a, b) => order(a.data) - order(b.data) || a.id.localeCompare(b.id)));
   };
 
-  return { read, write };
+  /** Only the requested documents are fetched, unless some lack `order` (see below). */
+  const readPage = async (offset: number, limit: number) => {
+    const [total, ordered, docs] = await Promise.all([
+      countDocuments(collection, token),
+      countDocuments(collection, token, "order"),
+      queryPage(collection, "order", offset, limit, token),
+    ]);
+    if (ordered === total) return { items: toItems(docs), total };
+    // A document added by hand without `order` sorts last in `read` but is invisible to an
+    // ordered query: page the full list instead so the two always agree.
+    const items = await read();
+    return { items: items.slice(offset, offset + limit), total: items.length };
+  };
+
+  return { read, readPage, write };
 }
 
 const order = (data: Record<string, unknown>) => (typeof data.order === "number" ? data.order : Number.MAX_SAFE_INTEGER);

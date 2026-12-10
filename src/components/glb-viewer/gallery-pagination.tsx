@@ -22,7 +22,7 @@ type GalleryPaginationProps = {
   pageCount: number;
   pageSize: number;
   total: number;
-  /** Switch pages without a route navigation (the list is already loaded). */
+  /** Switch pages without a route navigation (the gallery fetches the new page itself). */
   onNavigate: (page: number) => void;
   /** Omit to hide the "Per page" choice. */
   onPageSizeChange?: (size: number) => void;

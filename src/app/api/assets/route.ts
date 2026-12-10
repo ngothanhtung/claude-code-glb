@@ -3,16 +3,33 @@ import { reorderManifest } from "@/lib/asset-manifest";
 import { trashAsset } from "@/lib/asset-trash";
 import { addDownloadLog } from "@/lib/download-log";
 import { formatBytes } from "@/lib/format";
-import { downloadGlb, listGlbAssets } from "@/lib/glb-assets";
+import { downloadGlb, listGlbAssets, listGlbAssetsPage, MAX_PAGE_SIZE } from "@/lib/glb-assets";
 import { modelsStore } from "@/lib/manifest-store";
 import { requireEditor, requireSession } from "@/lib/session";
 
-/** The model library (Firestore "models", files in Storage), in gallery order. */
-export async function GET() {
+/**
+ * The model library (Firestore "models", files in Storage), in gallery order.
+ * - GET /api/assets?page=N&pageSize=M → one page: { assets, total, page, pageSize, manifestError }
+ *   (only that page is read; a page past the end returns the last one).
+ * - GET /api/assets → every model: { assets, manifestError } (e.g. to reorder them all).
+ */
+export async function GET(request: Request) {
   await connection(); // read on every request, never at build time
   const session = await requireSession();
   if (session instanceof NextResponse) return session;
-  return NextResponse.json(await listGlbAssets(modelsStore(session.token)));
+  const store = modelsStore(session.token);
+
+  const params = new URL(request.url).searchParams;
+  if (!params.has("page") && !params.has("pageSize")) return NextResponse.json(await listGlbAssets(store));
+  const page = Number(params.get("page") ?? 1);
+  const pageSize = Number(params.get("pageSize") ?? MAX_PAGE_SIZE);
+  if (!Number.isInteger(page) || page < 1 || !Number.isInteger(pageSize) || pageSize < 1 || pageSize > MAX_PAGE_SIZE) {
+    return NextResponse.json(
+      { error: `page must be an integer ≥ 1 and pageSize an integer from 1 to ${MAX_PAGE_SIZE}` },
+      { status: 400 },
+    );
+  }
+  return NextResponse.json(await listGlbAssetsPage(store, page, pageSize));
 }
 
 /** Save a new gallery order: PUT { order: ["a.glb", "b.glb", ...] }. */

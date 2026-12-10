@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { sessionIsGuest } from "@/components/auth/use-guest";
 import { modelFrontAxis } from "@/lib/asset-paths";
-import type { AssetList, GlbAsset } from "@/lib/glb-assets";
+import type { AssetList, AssetPage, GlbAsset } from "@/lib/glb-assets";
 import { renderThumbnail } from "./thumbnail-renderer";
 import { onAssetsChanged } from "./viewer-stores";
 
@@ -15,21 +15,67 @@ export type AssetItem = GlbAsset & {
   thumbnailState: ThumbnailState;
 };
 
+/** A page as served, plus the request(s) it answers (the one asked for, and the page served). */
+type Shown = { keys: string[]; assets: GlbAsset[]; total: number; page: number };
+
+const keyOf = (page: number, pageSize: number) => `${page}:${pageSize}`;
+
 /**
- * The model library, plus a background queue that renders a thumbnail for every model that
- * lacks one — one at a time, since each render loads a full ~20 MB model. Thumbnails are
- * saved to Storage; if saving fails they are kept in memory for the session instead.
+ * One page of the model library, loaded from the server on demand (`/api/assets?page=`), plus a
+ * background queue that renders a thumbnail for every model on that page that lacks one — one
+ * at a time, since each render loads a full ~20 MB model. Thumbnails are saved to Storage; if
+ * saving fails they are kept in memory for the session instead.
+ *
+ * Reordering works on the whole library: `loadAll` fetches it (`allItems`), `releaseAll` drops it.
  */
-export function useAssets() {
-  const [assets, setAssets] = useState<GlbAsset[]>([]);
-  const [loading, setLoading] = useState(true);
+export function useAssets(page: number, pageSize: number) {
+  const [shown, setShown] = useState<Shown | null>(null);
+  const [all, setAll] = useState<GlbAsset[] | null>(null);
+  const [reloadTick, setReloadTick] = useState(0);
   const [sessionThumbs, setSessionThumbs] = useState<Record<string, string>>({});
   const [failed, setFailed] = useState<Record<string, true>>({});
   const [rendering, setRendering] = useState<string | null>(null);
   const [queueTick, setQueueTick] = useState(0);
   const busy = useRef(false);
 
-  /** Persist a new gallery order (Firestore). */
+  const key = keyOf(page, pageSize);
+  // Until the requested page arrives, the previous one is not shown (wrong cards, wrong count).
+  const loading = !shown?.keys.includes(key);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    loadPage(page, pageSize, controller.signal)
+      .then((data) =>
+        setShown({
+          keys: [keyOf(page, pageSize), keyOf(data.page, data.pageSize)],
+          assets: data.assets,
+          total: data.total,
+          page: data.page,
+        }),
+      )
+      .catch((error: Error) => {
+        if (controller.signal.aborted) return;
+        toast.error("Could not load assets list", { id: "assets-error", description: error.message });
+        setShown({ keys: [keyOf(page, pageSize)], assets: [], total: 0, page });
+      });
+    return () => controller.abort();
+  }, [page, pageSize, reloadTick]);
+
+  // A download finished (Download page), a model was deleted or restored: reload this page.
+  useEffect(() => onAssetsChanged(() => setReloadTick((n) => n + 1)), []);
+
+  /** Fetch every model (for reordering them across pages). */
+  const loadAll = useCallback(async () => {
+    const res = await fetch("/api/assets", { cache: "no-store" });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data: AssetList = await res.json();
+    if (data.manifestError) throw new Error(data.manifestError);
+    setAll(data.assets);
+  }, []);
+
+  const releaseAll = useCallback(() => setAll(null), []);
+
+  /** Persist a new gallery order (Firestore), then reload the page. */
   const saveOrder = useCallback(async (order: string[]) => {
     const res = await fetch("/api/assets", {
       method: "PUT",
@@ -38,45 +84,13 @@ export function useAssets() {
     });
     const data = (await res.json()) as AssetList | { error: string };
     if ("error" in data) throw new Error(data.error);
-    setAssets(data.assets);
+    setAll(data.assets);
+    setReloadTick((n) => n + 1);
   }, []);
 
-  const refresh = useCallback(async (): Promise<GlbAsset[]> => {
-    const list = await loadAssets();
-    setAssets(list);
-    setLoading(false);
-    return list;
-  }, []);
+  const assets = useMemo(() => (loading ? [] : (shown?.assets ?? [])), [loading, shown]);
 
-  useEffect(() => {
-    let cancelled = false;
-    loadAssets()
-      .then((list) => {
-        if (cancelled) return;
-        setAssets(list);
-        setLoading(false);
-      })
-      .catch(() => {
-        if (cancelled) return;
-        setLoading(false);
-        toast.error("Could not load assets list");
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  // A download finished (Download page) or a model was restored: reload the list.
-  useEffect(
-    () =>
-      onAssetsChanged(() => {
-        loadAssets()
-          .then(setAssets)
-          .catch(() => toast.error("Could not load assets list"));
-      }),
-    [],
-  );
-
+  // Only models on the page being viewed get a preview rendered.
   const nextPending = useMemo(
     () => assets.find((a) => a.thumbnailVersion === null && !sessionThumbs[a.name] && !failed[a.name]) ?? null,
     [assets, sessionThumbs, failed],
@@ -101,7 +115,10 @@ export function useAssets() {
             }).catch(() => null);
         if (res?.ok) {
           const { thumbnailUrl, thumbnailVersion } = (await res.json()) as { thumbnailUrl: string; thumbnailVersion: number };
-          setAssets((prev) => prev.map((a) => (a.name === name ? { ...a, thumbnailUrl, thumbnailVersion } : a)));
+          const update = (list: GlbAsset[]) =>
+            list.map((a) => (a.name === name ? { ...a, thumbnailUrl, thumbnailVersion } : a));
+          setShown((prev) => prev && { ...prev, assets: update(prev.assets) });
+          setAll((prev) => prev && update(prev));
         } else {
           setSessionThumbs((prev) => ({ ...prev, [name]: URL.createObjectURL(blob) }));
         }
@@ -117,9 +134,9 @@ export function useAssets() {
       });
   }, [nextPending, queueTick]);
 
-  const items = useMemo<AssetItem[]>(
-    () =>
-      assets.map((a) => {
+  const toItems = useCallback(
+    (list: GlbAsset[]): AssetItem[] =>
+      list.map((a) => {
         const url = a.thumbnailUrl ?? sessionThumbs[a.name] ?? null;
         const thumbnailState: ThumbnailState = url
           ? "ready"
@@ -130,19 +147,34 @@ export function useAssets() {
               : "queued";
         return { ...a, thumbnailUrl: url, thumbnailState };
       }),
-    [assets, sessionThumbs, failed, rendering],
+    [sessionThumbs, failed, rendering],
   );
 
-  return { items, loading, refresh, saveOrder };
+  const items = useMemo(() => toItems(assets), [toItems, assets]);
+  const allItems = useMemo(() => all && toItems(all), [toItems, all]);
+
+  return {
+    /** The models on the page (empty while it loads). */
+    items,
+    /** Models in the whole library; null until the first page has arrived. */
+    total: shown ? shown.total : null,
+    /** The page served: the one asked for, or the last page if that was past the end. */
+    page: loading ? page : (shown?.page ?? page),
+    loading,
+    allItems,
+    loadAll,
+    releaseAll,
+    saveOrder,
+  };
 }
 
-async function loadAssets(): Promise<GlbAsset[]> {
-  const res = await fetch("/api/assets", { cache: "no-store" });
+async function loadPage(page: number, pageSize: number, signal: AbortSignal): Promise<AssetPage> {
+  const res = await fetch(`/api/assets?page=${page}&pageSize=${pageSize}`, { cache: "no-store", signal });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  const data: AssetList = await res.json();
+  const data: AssetPage = await res.json();
   if (data.manifestError) {
-    // Shown once per message: without the stored order the gallery falls back to newest-first.
-    toast.warning("Gallery order unavailable", { id: "manifest-error", description: data.manifestError });
+    // Shown once per message: the library index couldn't be read.
+    toast.warning("Gallery unavailable", { id: "manifest-error", description: data.manifestError });
   }
-  return data.assets;
+  return data;
 }

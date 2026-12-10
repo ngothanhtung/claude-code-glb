@@ -195,6 +195,65 @@ export async function queryLatest(
     }));
 }
 
+/**
+ * One page of a collection sorted by `field` ascending (ties by document id): `limit` documents
+ * after skipping `offset`. Documents without `field` are not included (Firestore leaves them
+ * out of any query ordered by it).
+ */
+export async function queryPage(
+  collection: string,
+  field: string,
+  offset: number,
+  limit: number,
+  token: string,
+): Promise<{ id: string; data: Record<string, unknown> }[]> {
+  const rows = await call<{ document?: Doc }[]>(`${API}/${root()}:runQuery`, token, {
+    method: "POST",
+    body: JSON.stringify({
+      structuredQuery: {
+        from: [{ collectionId: collection }],
+        orderBy: [
+          { field: { fieldPath: field }, direction: "ASCENDING" },
+          { field: { fieldPath: "__name__" }, direction: "ASCENDING" },
+        ],
+        offset,
+        limit,
+      },
+    }),
+  });
+  return rows
+    .filter((row): row is { document: Doc } => row.document !== undefined)
+    .map(({ document }) => ({
+      id: document.name.slice(document.name.lastIndexOf("/") + 1),
+      data: decodeFields(document.fields ?? {}),
+    }));
+}
+
+/**
+ * How many documents a collection has (an aggregation: no documents are sent). With `field`,
+ * only those that have it — the ones `queryPage` can return.
+ */
+export async function countDocuments(collection: string, token: string, field?: string): Promise<number> {
+  const rows = await call<{ result?: { aggregateFields?: Record<string, Value> } }[]>(
+    `${API}/${root()}:runAggregationQuery`,
+    token,
+    {
+      method: "POST",
+      body: JSON.stringify({
+        structuredAggregationQuery: {
+          structuredQuery: {
+            from: [{ collectionId: collection }],
+            ...(field && { orderBy: [{ field: { fieldPath: field }, direction: "ASCENDING" }] }),
+          },
+          aggregations: [{ alias: "total", count: {} }],
+        },
+      }),
+    },
+  );
+  const total = rows[0]?.result?.aggregateFields?.total;
+  return total ? Number(decode(total)) : 0;
+}
+
 /** Firestore document ids can't contain "/" or be "." / ".." / "__…__". */
 export function isValidDocumentId(id: string): boolean {
   return id.length > 0 && id.length <= 1500 && !id.includes("/") && id !== "." && id !== ".." && !/^__.*__$/.test(id);

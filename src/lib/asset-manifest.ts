@@ -24,6 +24,8 @@ export type Manifest = { version: 1; items: ManifestEntry[] };
 /** An ordered list persisted somewhere (Firestore): read it all, write it all back. */
 export type ListStore<T> = {
   read(): Promise<T[]>;
+  /** `limit` items after skipping `offset`, in the same order as `read`, and the list's length. */
+  readPage(offset: number, limit: number): Promise<{ items: T[]; total: number }>;
   write(items: T[]): Promise<void>;
 };
 

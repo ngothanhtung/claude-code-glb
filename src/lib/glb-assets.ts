@@ -92,6 +92,35 @@ export async function listGlbAssets(store: ManifestStore): Promise<AssetList> {
   }
 }
 
+export type AssetPage = AssetList & {
+  /** The page returned (1-based): the one asked for, or the last page if that was past the end. */
+  page: number;
+  pageSize: number;
+  /** Models in the whole library. */
+  total: number;
+};
+
+/** Largest page the API serves: the biggest "per page" choice in the gallery. */
+export const MAX_PAGE_SIZE = 96;
+
+/** One page of the library, in gallery order — only those models are read from Firestore. */
+export async function listGlbAssetsPage(store: ManifestStore, page: number, pageSize: number): Promise<AssetPage> {
+  const size = Math.min(Math.max(1, Math.floor(pageSize)), MAX_PAGE_SIZE);
+  let current = Math.max(1, Math.floor(page));
+  try {
+    let { items, total } = await store.readPage((current - 1) * size, size);
+    const last = Math.max(1, Math.ceil(total / size));
+    if (current > last) {
+      // Past the end (models were deleted, or a stale link): serve the last page instead.
+      current = last;
+      ({ items, total } = await store.readPage((current - 1) * size, size));
+    }
+    return { assets: items.map(toGlbAsset), total, page: current, pageSize: size, manifestError: null };
+  } catch (error) {
+    return { assets: [], total: 0, page: 1, pageSize: size, manifestError: (error as Error).message };
+  }
+}
+
 /** One library model by id (file name without .glb), or null. */
 export async function getGlbAsset(id: string, idToken: string): Promise<GlbAsset | null> {
   const entry = parseManifestEntry(await getDocument("models", id, idToken));

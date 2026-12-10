@@ -9,7 +9,6 @@ import { DropOverlay, EmptyState } from "./empty-state";
 import {
   DEFAULT_PAGE_SIZE,
   galleryHref,
-  pageCountFor,
   parsePage,
   rememberGalleryHref,
   setPageSize,
@@ -24,19 +23,19 @@ const SCROLL_KEY = "glb-viewer:gallery-scroll";
 
 /**
  * `/` — the model library, paged with `?page=N` (refresh-safe; the viewer's Close returns here).
- * Reads the URL, so render it inside <Suspense> (see GalleryFallback).
+ * Each page is loaded from the server when it is shown. Reads the URL, so render it inside
+ * <Suspense> (see GalleryFallback).
  */
 export function GalleryPage() {
-  const { items, loading, saveOrder } = useAssets();
   const canEdit = useCanEdit();
   const pageSize = usePageSize();
 
   const searchParams = useSearchParams();
   const requested = parsePage(searchParams.get("page"));
-  // Until the list arrives there is nothing to clamp against.
-  const page = loading ? requested : Math.min(requested, pageCountFor(items.length, pageSize));
+  // `page` is the one served: a page past the end comes back as the last one.
+  const { items, total, page, loading, allItems, loadAll, releaseAll, saveOrder } = useAssets(requested, pageSize);
 
-  // Paging only re-slices the loaded list: update the URL without a route navigation.
+  // Paging fetches the new page itself: update the URL without a route navigation.
   // useSearchParams catches up in a transition, so scroll once the new page has rendered.
   const scrollToTop = useRef(false);
   const goToPage = (next: number) => {
@@ -74,9 +73,11 @@ export function GalleryPage() {
   });
 
   // Keep the scroll position across refreshes and when coming back from a model page.
-  // Restored only once the list has rendered (it loads after mount), then tracked.
+  // Restored once, when the first page has rendered (it loads after mount), then tracked —
+  // not again on later pages, which start at the top.
+  const listed = total !== null;
   useEffect(() => {
-    if (loading) return;
+    if (!listed) return;
     const saved = Number(sessionStorage.getItem(SCROLL_KEY));
     if (saved > 0) window.scrollTo({ top: saved, behavior: "instant" });
 
@@ -90,20 +91,24 @@ export function GalleryPage() {
       cancelAnimationFrame(frame);
       window.removeEventListener("scroll", onScroll);
     };
-  }, [loading]);
+  }, [listed]);
 
   return (
     // Guests only browse: no dropping files, reordering or deleting.
     <main className="relative flex flex-1 flex-col" {...(canEdit ? handlers : {})}>
-      {loading || items.length > 0 ? (
+      {total === null || total > 0 ? (
         <AssetGallery
           items={items}
+          total={total}
           loading={loading}
           page={page}
           onPageChange={goToPage}
           pageSize={pageSize}
           onPageSizeChange={changePageSize}
           onSaveOrder={canEdit ? saveOrder : undefined}
+          allItems={allItems}
+          onLoadAll={canEdit ? loadAll : undefined}
+          onReleaseAll={releaseAll}
           onDelete={canEdit ? (name) => void deleteAsset(name) : undefined}
           canDrop={canEdit}
         />
@@ -125,7 +130,7 @@ export function GalleryPage() {
 export function GalleryFallback() {
   return (
     <main className="relative flex flex-1 flex-col">
-      <AssetGallery items={[]} loading page={1} onPageChange={() => {}} pageSize={DEFAULT_PAGE_SIZE} />
+      <AssetGallery items={[]} total={null} loading page={1} onPageChange={() => {}} pageSize={DEFAULT_PAGE_SIZE} />
     </main>
   );
 }
