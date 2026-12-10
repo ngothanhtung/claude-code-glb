@@ -10,7 +10,7 @@ import {
 } from "@react-three/drei";
 import * as THREE from "three";
 import type { FrontAxis } from "@/lib/asset-paths";
-import { FreeOrbitControls, type CameraControls } from "./free-orbit-controls";
+import { FreeOrbitControls, type CameraControls, type CameraView, type OrbitFrame } from "./free-orbit-controls";
 import { GroundShadows } from "./ground-shadows";
 import { PhotoBackdrop } from "./photo-backdrop";
 import { lensBlurShare, lensFov, screenshotScale, WhiteBalance } from "./look";
@@ -46,6 +46,7 @@ type ModelSceneProps = {
   /** Drag moves the character in the frame instead of rotating (see FreeOrbitControls). */
   moveMode: boolean;
   /** Hands out the camera API (presets, custom view) once mounted. */
+  initialView?: CameraView | null;
   onCameraReady: (controls: CameraControls) => void;
   /** Bumped when a skeleton was added to / removed from the loaded scene (auto-rig preview). */
   rigVersion: number;
@@ -65,7 +66,7 @@ type ModelSceneProps = {
 };
 
 /** Where the camera should look and how big the model is, in normalized scene units. */
-type Frame = { target: THREE.Vector3; radius: number; animated: boolean };
+type Frame = { orbit: OrbitFrame; animated: boolean };
 
 export default function ModelScene({
   url,
@@ -81,6 +82,7 @@ export default function ModelScene({
   library,
   resetSignal,
   moveMode,
+  initialView,
   onCameraReady,
   rigVersion,
   rigMarkers,
@@ -165,7 +167,8 @@ export default function ModelScene({
       </Floor>
 
       <FreeOrbitControls
-        frame={frame}
+        frame={frame?.orbit ?? null}
+        initialView={initialView}
         front={front}
         resetSignal={resetSignal}
         autoRotate={settings.autoRotate}
@@ -318,9 +321,10 @@ function NormalizedModel({
     onLoaded(stats);
   }, [stats, onLoaded]);
 
+  const hasAnimations = clips.length > 0;
   useEffect(() => {
-    onFrame({ ...layout.frame, animated: clips.length > 0 });
-  }, [layout, clips, onFrame]);
+    onFrame({ orbit: layout.frame, animated: hasAnimations });
+  }, [layout, hasAnimations, onFrame]);
 
   // Clay view: swap every mesh to one plain gray material; restore the originals when off.
   const clayMaterial = useMemo(

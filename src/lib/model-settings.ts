@@ -126,16 +126,16 @@ export async function saveModelLook(
   const camera = change.camera === undefined ? undefined : parseCamera(change.camera);
   if (change.camera !== undefined && camera === undefined) throw new Error("Invalid camera");
 
-  const previous = await readModelLook(model, idToken);
-  const next: ModelLook = {
-    settings: settings ?? previous?.settings ?? {},
-    background: background === undefined ? (previous?.background ?? null) : background,
-    camera: camera === undefined ? (previous?.camera ?? null) : camera,
+  // Autosaves and the explicit Save may overlap. Each write owns only its supplied fields.
+  const data = {
+    ...(settings !== undefined && { settings }),
+    ...(background !== undefined && { background }),
+    ...(camera !== undefined && { camera }),
     updatedAt: new Date().toISOString(),
+    updatedBy: user,
   };
-  await commit(
-    [{ set: { collection: modelSettingsCollection(model), id: DOC, data: { ...next, updatedBy: user } } }],
-    idToken,
-  );
-  return next;
+  await commit([{ patch: { collection: modelSettingsCollection(model), id: DOC, data, upsert: true } }], idToken);
+  const saved = await readModelLook(model, idToken);
+  if (!saved) throw new Error("Saved settings could not be read");
+  return saved;
 }

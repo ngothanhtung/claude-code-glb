@@ -345,27 +345,12 @@ export default function ModelViewer({ model, onDropModel }: ModelViewerProps) {
     cameraRef.current = controls;
   }, []);
 
-  // The saved camera: once the model is framed and its look loaded, jump there (once per model).
-  const savedCamera = look.look === undefined ? undefined : (look.look?.camera ?? null);
-  const cameraRestored = useRef(false);
-  useEffect(() => {
-    if (loading || error || savedCamera === undefined || cameraRestored.current) return;
-    cameraRestored.current = true;
-    if (!savedCamera) return;
-    let tries = 0;
-    let frame = 0;
-    const apply = () => {
-      if (cameraRef.current?.getView()) cameraRef.current.setView(savedCamera, { instant: true });
-      else if (tries++ < 120) frame = requestAnimationFrame(apply);
-    };
-    frame = requestAnimationFrame(apply);
-    return () => cancelAnimationFrame(frame);
-  }, [loading, error, savedCamera]);
-
   /** Save button: everything on screen — panel settings, background and camera — with the model. */
   const saveLookNow = async () => {
     try {
-      await look.saveNow(lookSettings(settings), choiceOf(background), cameraRef.current?.getView() ?? null);
+      const view = cameraRef.current?.getView();
+      if (!view) throw new Error("The camera is still loading. Try again in a moment.");
+      await look.saveNow(lookSettings(settings), choiceOf(background), view);
       toast.success("Saved", { description: "The model reopens exactly like this — camera, zoom and settings." });
     } catch (e) {
       toast.error("Couldn't save", { description: (e as Error).message });
@@ -461,6 +446,7 @@ export default function ModelViewer({ model, onDropModel }: ModelViewerProps) {
               library={library}
               resetSignal={resetSignal}
               moveMode={moveMode}
+              initialView={look.look?.camera}
               onCameraReady={handleCameraReady}
               rigVersion={rigVersion}
               rigMarkers={rig.sceneMarkers}
@@ -599,7 +585,7 @@ export default function ModelViewer({ model, onDropModel }: ModelViewerProps) {
                 <div className="flex items-center justify-between gap-2">
                   <LookStatus status={look.status} canEdit={canEdit} />
                   {canEdit && (
-                    <Button size="sm" onClick={saveLookNow} disabled={look.status === "saving" || loading || !!error}>
+                    <Button size="sm" onClick={saveLookNow} disabled={!lookReady || look.status === "saving" || loading || !!error}>
                       {look.status === "saving" ? <Spinner /> : <Save />}
                       Save
                     </Button>

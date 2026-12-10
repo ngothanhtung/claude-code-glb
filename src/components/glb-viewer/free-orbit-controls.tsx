@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
 import * as THREE from "three";
 import type { FrontAxis } from "@/lib/asset-paths";
@@ -62,6 +62,7 @@ export const isCameraView = (v: unknown): v is CameraView => {
 
 type FreeOrbitControlsProps = {
   frame: OrbitFrame | null;
+  initialView?: CameraView | null;
   /** Axis the model faces; the camera starts (and resets) head-on from that side. */
   front: FrontAxis;
   /** Bumping this re-frames the model (Fit to view). */
@@ -105,6 +106,7 @@ const AXIS_X = new THREE.Vector3(1, 0, 0);
  */
 export function FreeOrbitControls({
   frame,
+  initialView,
   front,
   resetSignal,
   autoRotate,
@@ -186,50 +188,55 @@ export function FreeOrbitControls({
   }, [fov, get]);
 
   // The camera API for the Camera card.
-  useEffect(() => {
-    onReady?.({
-      getView() {
-        const f = fitted.current;
-        if (!f) return null;
-        const v = view.current;
-        const p = pending.current;
-        const offset = v.target.clone().sub(f.frame.target).divideScalar(f.frame.radius);
-        return {
-          yaw: wrapAngle(v.yaw + p.yaw - f.frontYaw),
-          pitch: wrapAngle(v.pitch + p.pitch),
-          zoom: (v.distance * p.zoom) / f.distance,
-          pan: [offset.x, offset.y, offset.z],
-          shift: { ...shift.current },
-          fov: (get().camera as THREE.PerspectiveCamera).fov,
-        };
-      },
-      setView(next, options) {
-        const f = fitted.current;
-        if (!f) return;
-        const v = view.current;
-        const p = pending.current;
-        if (options?.instant) {
-          // Land there on the next frame: nothing left to glide.
-          if (next.yaw !== undefined) v.yaw = wrapAngle(next.yaw + f.frontYaw);
-          if (next.pitch !== undefined) v.pitch = wrapAngle(next.pitch);
-          if (next.zoom !== undefined) v.distance = THREE.MathUtils.clamp(next.zoom * f.distance, v.minDistance, v.maxDistance);
-          pending.current = { yaw: 0, pitch: 0, zoom: 1 };
-          if (next.pan) v.target.copy(f.frame.target).addScaledVector(new THREE.Vector3(...next.pan), f.frame.radius);
-          if (next.shift) shift.current = { ...next.shift };
-          return;
-        }
-        // Angles and distance glide there (the inertia drains the difference); the rest jumps.
-        if (next.yaw !== undefined) p.yaw = wrapAngle(next.yaw + f.frontYaw - v.yaw);
-        if (next.pitch !== undefined) p.pitch = wrapAngle(next.pitch - v.pitch);
-        if (next.zoom !== undefined) {
-          const distance = THREE.MathUtils.clamp(next.zoom * f.distance, v.minDistance, v.maxDistance);
-          p.zoom = distance / v.distance;
-        }
+  const controls = useMemo<CameraControls>(() => ({
+    getView() {
+      const f = fitted.current;
+      if (!f) return null;
+      const v = view.current;
+      const offset = v.target.clone().sub(f.frame.target).divideScalar(f.frame.radius);
+      return {
+        yaw: wrapAngle(v.yaw - f.frontYaw),
+        pitch: wrapAngle(v.pitch),
+        zoom: v.distance / f.distance,
+        pan: [offset.x, offset.y, offset.z],
+        shift: { ...shift.current },
+        fov: (get().camera as THREE.PerspectiveCamera).fov,
+      };
+    },
+    setView(next, options) {
+      const f = fitted.current;
+      if (!f) return;
+      const v = view.current;
+      const p = pending.current;
+      if (options?.instant) {
+        // Land there on the next frame: nothing left to glide.
+        if (next.yaw !== undefined) v.yaw = wrapAngle(next.yaw + f.frontYaw);
+        if (next.pitch !== undefined) v.pitch = wrapAngle(next.pitch);
+        if (next.zoom !== undefined) v.distance = THREE.MathUtils.clamp(next.zoom * f.distance, v.minDistance, v.maxDistance);
+        pending.current = { yaw: 0, pitch: 0, zoom: 1 };
         if (next.pan) v.target.copy(f.frame.target).addScaledVector(new THREE.Vector3(...next.pan), f.frame.radius);
         if (next.shift) shift.current = { ...next.shift };
-      },
-    });
-  }, [onReady, get]);
+        return;
+      }
+      // Angles and distance glide there (the inertia drains the difference); the rest jumps.
+      if (next.yaw !== undefined) p.yaw = wrapAngle(next.yaw + f.frontYaw - v.yaw);
+      if (next.pitch !== undefined) p.pitch = wrapAngle(next.pitch - v.pitch);
+      if (next.zoom !== undefined) {
+        const distance = THREE.MathUtils.clamp(next.zoom * f.distance, v.minDistance, v.maxDistance);
+        p.zoom = distance / v.distance;
+      }
+      if (next.pan) v.target.copy(f.frame.target).addScaledVector(new THREE.Vector3(...next.pan), f.frame.radius);
+      if (next.shift) shift.current = { ...next.shift };
+    },
+  }), [get]);
+
+  useEffect(() => {
+    if (frame && initialView) controls.setView(initialView, { instant: true });
+  }, [controls, frame, initialView]);
+
+  useEffect(() => {
+    if (frame) onReady?.(controls);
+  }, [controls, frame, onReady]);
 
   // Pointer / wheel input on the canvas.
   useEffect(() => {

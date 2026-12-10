@@ -85,8 +85,8 @@ export async function listDocuments(
 export type Write =
   /** Create or replace the whole document. */
   | { set: { collection: string; id: string; data: Record<string, unknown> } }
-  /** Change only the given top-level fields; fails if the document doesn't exist. */
-  | { patch: { collection: string; id: string; data: Record<string, unknown> } }
+  /** Change only the given top-level fields; requires an existing document unless upsert is requested. */
+  | { patch: { collection: string; id: string; data: Record<string, unknown>; upsert?: boolean } }
   | { delete: { collection: string; id: string } };
 
 /** Apply writes atomically (in chunks of 500, Firestore's per-commit limit). */
@@ -99,7 +99,7 @@ export async function commit(writes: Write[], token: string): Promise<void> {
         return {
           update: { name: `${base}/${w.patch.collection}/${w.patch.id}`, fields: encodeFields(w.patch.data) },
           updateMask: { fieldPaths: Object.keys(w.patch.data).map((k) => `\`${k.replace(/`/g, "\\`")}\``) },
-          currentDocument: { exists: true },
+          ...(!w.patch.upsert && { currentDocument: { exists: true } }),
         };
       }
       return { delete: `${base}/${w.delete.collection}/${w.delete.id}` };

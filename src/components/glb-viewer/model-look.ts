@@ -20,7 +20,7 @@ async function put(model: string, body: unknown, keepalive = false): Promise<voi
     keepalive,
   });
   const data = (await res.json().catch(() => ({ error: `HTTP ${res.status}` }))) as { error?: string };
-  if (data.error) throw new Error(data.error);
+  if (!res.ok || data.error) throw new Error(data.error ?? `HTTP ${res.status}`);
 }
 
 /**

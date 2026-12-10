@@ -56,29 +56,16 @@ export default function SharedViewer({ model, view }: { model: SharedModel; view
     return () => document.removeEventListener("fullscreenchange", onChange);
   }, []);
 
-  const camera = useRef<CameraControls | null>(null);
   const onCameraReady = useCallback((controls: CameraControls) => {
-    camera.current = controls;
-  }, []);
+    const shared = decodeView(view);
+    if (isCameraView(shared)) controls.setView(shared);
+    else if (model.look?.camera) controls.setView(model.look.camera, { instant: true });
+  }, [view, model.look]);
 
-  const onLoaded = useCallback(
-    (stats: ModelStats) => {
-      setLoading(false);
-      setClip(stats.animations[0] ?? null);
-      const shared = decodeView(view);
-      // The link's own angle (glided to), else the camera the model was saved with (jumped to).
-      const target = isCameraView(shared) ? shared : (model.look?.camera ?? null);
-      if (!target) return;
-      // Go there once the model has been framed.
-      let tries = 0;
-      const apply = () => {
-        if (camera.current?.getView()) camera.current.setView(target, { instant: target !== shared });
-        else if (tries++ < 120) requestAnimationFrame(apply);
-      };
-      requestAnimationFrame(apply);
-    },
-    [view, model.look],
-  );
+  const onLoaded = useCallback((stats: ModelStats) => {
+    setLoading(false);
+    setClip(stats.animations[0] ?? null);
+  }, []);
   const onError = useCallback((e: Error) => {
     setLoading(false);
     setError(e.message);
