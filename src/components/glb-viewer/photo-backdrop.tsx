@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useRef } from "react";
 import * as THREE from "three";
 
 // Reconstruct the viewing ray, including the off-centre projection used to move the character.
@@ -49,23 +49,22 @@ const fragmentShader = `
   }
 `;
 
+const INITIAL_UNIFORMS = {
+  photo: { value: null },
+  imageAspect: { value: 1 },
+  blur: { value: 0 },
+};
+
 export function PhotoBackdrop({ url, blur }: { url: string; blur: number }) {
   const mesh = useRef<THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>>(null);
-  // Fiber assigns this object to the material by reference, so each backdrop needs its own.
-  // Use it directly rather than through mesh.material: on unmount, Fiber detaches the shader
-  // (restoring the mesh's default material) before this effect's cleanup runs.
-  const uniforms = useMemo(
-    () => ({
-      photo: { value: null as THREE.Texture | null },
-      imageAspect: { value: 1 },
-      blur: { value: 0 },
-    }),
-    [],
-  );
 
   useEffect(() => {
     const backdrop = mesh.current;
     if (!backdrop) return;
+    // Fiber copies INITIAL_UNIFORMS into the material's own uniforms, so write to those.
+    // Hold them here: on unmount, Fiber detaches the shader (restoring the mesh's default
+    // material, which has no uniforms) before this effect's cleanup runs.
+    const { uniforms } = backdrop.material;
     let active = true;
     const texture = new THREE.TextureLoader().load(url, (loaded) => {
       if (!active) return;
@@ -80,7 +79,7 @@ export function PhotoBackdrop({ url, blur }: { url: string; blur: number }) {
       uniforms.photo.value = null;
       texture.dispose();
     };
-  }, [url, uniforms]);
+  }, [url]);
 
   return (
     <mesh
@@ -91,7 +90,7 @@ export function PhotoBackdrop({ url, blur }: { url: string; blur: number }) {
     >
       <planeGeometry args={[2, 2]} />
       <shaderMaterial
-        uniforms={uniforms}
+        uniforms={INITIAL_UNIFORMS}
         uniforms-blur-value={blur}
         vertexShader={vertexShader}
         fragmentShader={fragmentShader}
