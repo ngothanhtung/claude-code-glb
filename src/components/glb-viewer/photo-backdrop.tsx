@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 
 // Reconstruct the viewing ray, including the off-centre projection used to move the character.
@@ -49,14 +49,19 @@ const fragmentShader = `
   }
 `;
 
-const INITIAL_UNIFORMS = {
-  photo: { value: null },
-  imageAspect: { value: 1 },
-  blur: { value: 0 },
-};
-
 export function PhotoBackdrop({ url, blur }: { url: string; blur: number }) {
   const mesh = useRef<THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>>(null);
+  // Fiber assigns this object to the material by reference, so each backdrop needs its own.
+  // Use it directly rather than through mesh.material: on unmount, Fiber detaches the shader
+  // (restoring the mesh's default material) before this effect's cleanup runs.
+  const uniforms = useMemo(
+    () => ({
+      photo: { value: null as THREE.Texture | null },
+      imageAspect: { value: 1 },
+      blur: { value: 0 },
+    }),
+    [],
+  );
 
   useEffect(() => {
     const backdrop = mesh.current;
@@ -64,18 +69,18 @@ export function PhotoBackdrop({ url, blur }: { url: string; blur: number }) {
     let active = true;
     const texture = new THREE.TextureLoader().load(url, (loaded) => {
       if (!active) return;
-      backdrop.material.uniforms.imageAspect.value = loaded.image.width / loaded.image.height;
-      backdrop.material.uniforms.photo.value = loaded;
+      uniforms.imageAspect.value = loaded.image.width / loaded.image.height;
+      uniforms.photo.value = loaded;
       backdrop.visible = true;
     });
     texture.colorSpace = THREE.SRGBColorSpace;
     return () => {
       active = false;
       backdrop.visible = false;
-      backdrop.material.uniforms.photo.value = null;
+      uniforms.photo.value = null;
       texture.dispose();
     };
-  }, [url]);
+  }, [url, uniforms]);
 
   return (
     <mesh
@@ -86,7 +91,7 @@ export function PhotoBackdrop({ url, blur }: { url: string; blur: number }) {
     >
       <planeGeometry args={[2, 2]} />
       <shaderMaterial
-        uniforms={INITIAL_UNIFORMS}
+        uniforms={uniforms}
         uniforms-blur-value={blur}
         vertexShader={vertexShader}
         fragmentShader={fragmentShader}
