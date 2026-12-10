@@ -11,7 +11,7 @@ import type { SharedModel } from "@/lib/shared-model";
 import { cn } from "@/lib/utils";
 import { isCameraView, type CameraControls } from "./free-orbit-controls";
 import { useImageRatio } from "./image-ratio";
-import { frameRatio, frameRect, lensBlurShare } from "./look";
+import { frameRatio, frameRect } from "./look";
 import ModelScene from "./model-scene";
 import { STAGE_BAR, StageButton } from "./stage-button";
 import { DEFAULT_SETTINGS, type ModelStats } from "./types";
@@ -89,7 +89,6 @@ export default function SharedViewer({ model, view }: { model: SharedModel; view
   const pictureRatio = frameRatio(settings.frame, backgroundRatio);
   const framed = pictureRatio !== null;
   const picture = frameRect(stageSize, pictureRatio);
-  const blurPx = lensBlurShare(settings) * picture.height;
 
   const toggleFullscreen = () => {
     if (document.fullscreenElement) void document.exitFullscreen();
@@ -121,21 +120,10 @@ export default function SharedViewer({ model, view }: { model: SharedModel; view
           className={cn("absolute overflow-hidden", framed && cn(STAGE_BACKDROP, "shadow-2xl ring-1 ring-white/15"))}
           style={picture}
         >
-          {background && (
-            <div
-              aria-hidden
-              className="pointer-events-none absolute bg-cover bg-center"
-              style={{
-                backgroundImage: `url("${background.url}")`,
-                filter: blurPx > 0.5 ? `blur(${blurPx}px)` : undefined,
-                inset: blurPx > 0.5 ? -2 * blurPx : 0,
-              }}
-            />
-          )}
           <ModelScene
             url={model.url}
             front={modelFrontAxis(model.name)}
-            hasBackground={background !== null}
+            backgroundUrl={background?.url}
             settings={settings}
             activeAnimation={clip}
             layers={[]}

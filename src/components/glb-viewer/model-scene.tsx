@@ -12,7 +12,8 @@ import * as THREE from "three";
 import type { FrontAxis } from "@/lib/asset-paths";
 import { FreeOrbitControls, type CameraControls } from "./free-orbit-controls";
 import { GroundShadows } from "./ground-shadows";
-import { lensFov, screenshotScale, WhiteBalance } from "./look";
+import { PhotoBackdrop } from "./photo-backdrop";
+import { lensBlurShare, lensFov, screenshotScale, WhiteBalance } from "./look";
 import { LIGHTING, type LightingId } from "./lighting";
 import { createClayMatcap } from "./clay-matcap";
 import { findRig } from "./tripo-rig";
@@ -26,8 +27,7 @@ type ModelSceneProps = {
   url: string;
   /** Axis the model faces; the initial camera looks at it from that side. */
   front: FrontAxis;
-  /** A user background image sits behind the (transparent) canvas: hide the grid. */
-  hasBackground: boolean;
+  backgroundUrl?: string;
   settings: ViewerSettings;
   /** Clip name from the file, or `library:<id>` for one from the character's motion library. */
   activeAnimation: string | null;
@@ -70,7 +70,7 @@ type Frame = { target: THREE.Vector3; radius: number; animated: boolean };
 export default function ModelScene({
   url,
   front,
-  hasBackground,
+  backgroundUrl,
   settings,
   activeAnimation,
   layers,
@@ -117,6 +117,7 @@ export default function ModelScene({
         })
       }
     >
+      {backgroundUrl && <PhotoBackdrop key={backgroundUrl} url={backgroundUrl} blur={lensBlurShare(settings)} />}
       <ToneMapping exposure={settings.exposure} />
       <WhiteBalance kelvin={settings.temperature} />
 
@@ -150,7 +151,7 @@ export default function ModelScene({
         {frame && <GroundShadows settings={settings} modelKey={url} animated={frame.animated} />}
 
         {/* A grid drawn over a photo background looks wrong; only show it on the default backdrop. */}
-        {settings.showGrid && !hasBackground && (
+        {settings.showGrid && !backgroundUrl && (
           <Grid
             infiniteGrid
             cellSize={0.1}

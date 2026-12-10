@@ -103,7 +103,6 @@ import { CAMERA_PRESETS, type CameraControls, type CameraPreset } from "./free-o
 import {
   F_STOPS,
   focalLength,
-  lensBlurShare,
   FRAMES,
   frameRatio,
   frameRect,
@@ -380,18 +379,10 @@ export default function ModelViewer({ model, onDropModel }: ModelViewerProps) {
     captureRef.current = capture;
   }, []);
 
-  const takeScreenshot = async () => {
+  const takeScreenshot = () => {
     const capture = captureRef.current;
     if (!capture) return;
-    let href = capture();
-    // The canvas is transparent; bake the background image in behind the render.
-    if (background) {
-      try {
-        href = await composeOverBackground(href, background.url, blurShare);
-      } catch {
-        toast.error("Could not compose the background into the screenshot");
-      }
-    }
+    const href = capture();
     const link = document.createElement("a");
     link.download = `${model.name.replace(/\.glb$/i, "")}.png`;
     link.href = href;
@@ -413,10 +404,6 @@ export default function ModelViewer({ model, onDropModel }: ModelViewerProps) {
   const pictureRatio = frameRatio(settings.frame, backgroundRatio);
   const framed = pictureRatio !== null;
   const picture = frameRect(stageSize, pictureRatio);
-  /** Background blur from the lens (share of the picture height), and in pixels on screen. */
-  const blurShare = lensBlurShare(settings);
-  const blurPx = blurShare * picture.height;
-
   const updateSetting = <K extends keyof ViewerSettings>(key: K, value: ViewerSettings[K]) =>
     setSettings((s) => ({ ...s, [key]: value }));
 
@@ -460,23 +447,10 @@ export default function ModelViewer({ model, onDropModel }: ModelViewerProps) {
               )}
               style={picture}
             >
-            {/* The background image on its own layer, blurred like a lens focused on the character. */}
-            {background && (
-              <div
-                aria-hidden
-                className="pointer-events-none absolute bg-cover bg-center"
-                style={{
-                  backgroundImage: `url("${background.url}")`,
-                  filter: blurPx > 0.5 ? `blur(${blurPx}px)` : undefined,
-                  // Overscan, so the blur doesn't fade the edges in.
-                  inset: blurPx > 0.5 ? -2 * blurPx : 0,
-                }}
-              />
-            )}
             <ModelScene
               url={model.url}
               front={modelFrontAxis(model.name)}
-              hasBackground={hasBackground}
+              backgroundUrl={background?.url}
               settings={settings}
               activeAnimation={activeAnimation}
               layers={layers}
@@ -1488,37 +1462,4 @@ function LookStatus({ status, canEdit }: { status: SaveStatus; canEdit: boolean 
       {text}
     </p>
   );
-}
-
-function loadImage(src: string): Promise<HTMLImageElement> {
-  return new Promise((resolve, reject) => {
-    const img = new Image();
-    img.onload = () => resolve(img);
-    img.onerror = () => reject(new Error(`Could not load ${src}`));
-    img.src = src;
-  });
-}
-
-/**
- * The transparent render over `bgUrl` (CSS `cover` + centre), the background blurred by
- * `blurShare` of the picture height like the lens does on screen.
- */
-async function composeOverBackground(renderUrl: string, bgUrl: string, blurShare: number): Promise<string> {
-  const [render, bg] = await Promise.all([loadImage(renderUrl), loadImage(bgUrl)]);
-  const canvas = document.createElement("canvas");
-  canvas.width = render.naturalWidth;
-  canvas.height = render.naturalHeight;
-  const ctx = canvas.getContext("2d");
-  if (!ctx) throw new Error("2D canvas unavailable");
-  // Cover the picture plus an overscan margin, so the blur doesn't fade the edges in.
-  const blur = blurShare * canvas.height;
-  const margin = blur > 0.5 ? 2 * blur : 0;
-  const scale = Math.max((canvas.width + 2 * margin) / bg.naturalWidth, (canvas.height + 2 * margin) / bg.naturalHeight);
-  const w = bg.naturalWidth * scale;
-  const h = bg.naturalHeight * scale;
-  if (margin) ctx.filter = `blur(${blur}px)`;
-  ctx.drawImage(bg, (canvas.width - w) / 2, (canvas.height - h) / 2, w, h);
-  ctx.filter = "none";
-  ctx.drawImage(render, 0, 0);
-  return canvas.toDataURL("image/png");
 }
